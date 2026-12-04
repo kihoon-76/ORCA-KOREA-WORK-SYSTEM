@@ -8,7 +8,7 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 const ENTITY_LABELS: Record<string, string> = {
   import: "원료 수입현황", export: "원료 수출현황", inventory: "재고관리", material: "원료 분석결과",
   trip: "출장계획서", trip_report: "출장결과보고", approval: "전자결재", task: "업무",
-  weekly_report: "주간결산보고", meeting: "화상회의",
+  weekly_report: "주간결산보고", meeting: "화상회의", report: "보고서",
 };
 
 async function ensureFolder(c: any, name: string, parentId: number | null): Promise<number> {
