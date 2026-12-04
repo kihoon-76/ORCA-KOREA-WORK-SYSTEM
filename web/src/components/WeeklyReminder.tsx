@@ -85,12 +85,12 @@ export default function WeeklyReminder() {
     friday: {
       icon: "edit_note", title: "이번 주도 수고 많으셨어요",
       body: "금요일이라 주간결산을 정리할 시간이에요. 진행사항·완료사항 몇 줄이면 충분해요.",
-      action: "지금 정리하기", path: "/weekly",
+      action: "지금 정리하기", path: "/reports?tab=weekly",
     },
     late: {
       icon: "schedule", title: "주간결산이 아직 남아 있어요",
       body: "바쁜 한 주였죠. 퇴근 전에 짧게라도 정리해 두면 다음 주가 훨씬 가벼워요.",
-      action: "짧게 정리하기", path: "/weekly",
+      action: "짧게 정리하기", path: "/reports?tab=weekly",
     },
     ceo: {
       icon: "approval", title: "확인할 주간결산이 있어요",
