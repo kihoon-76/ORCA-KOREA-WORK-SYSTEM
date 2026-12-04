@@ -8,7 +8,6 @@ import Tasks from "./pages/Tasks";
 import Attendance from "./pages/Attendance";
 import Calendar from "./pages/Calendar";
 import Approvals from "./pages/Approvals";
-import WeeklyReports from "./pages/WeeklyReports";
 import WeeklyReminder, { useWeeklyStatus, weeklyNeedsDot } from "./components/WeeklyReminder";
 import PaymentNotice from "./components/PaymentNotice";
 import Imports from "./pages/Imports";
@@ -19,7 +18,7 @@ import Plan from "./pages/Plan";
 import Flow from "./pages/Flow";
 import Materials from "./pages/Materials";
 import Trips from "./pages/Trips";
-import TripReports from "./pages/TripReports";
+import Reports from "./pages/Reports";
 import Users from "./pages/Users";
 import Chat from "./pages/Chat";
 import Meetings from "./pages/Meetings";
@@ -37,7 +36,7 @@ const MAIN_NAV: NavItem[] = [
   { to: "/stock", label: "입출고 · 재고", icon: "inventory_2" },
   { to: "/settlements", label: "정산 관리", icon: "receipt_long" },
   { to: "/approvals", label: "전자결재", icon: "approval" },
-  { to: "/weekly", label: "주간결산 보고", icon: "event_note" },
+  { to: "/reports", label: "보고서", icon: "summarize" },
   { to: "/drive", label: "파일함", icon: "folder_shared" },
 ];
 const MORE_NAV: { group: string; items: NavItem[] }[] = [
@@ -46,7 +45,6 @@ const MORE_NAV: { group: string; items: NavItem[] }[] = [
     { to: "/tasks", label: "업무 / 할일", icon: "task_alt" },
     { to: "/calendar", label: "일정 / 캘린더", icon: "calendar_month" },
     { to: "/attendance", label: "근태 / 출퇴근", icon: "schedule" },
-    { to: "/trip-reports", label: "출장결과보고", icon: "flight_takeoff" },
   ]},
   { group: "Communication", items: [
     { to: "/chat", label: "단체 채팅", icon: "forum" },
@@ -83,7 +81,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   // 메뉴 옆 작은 표시: 주간결산 작성 전이면 점, 대표이사는 결재 대기 주간결산 건수
   const weekly = useWeeklyStatus();
   const navDots: Record<string, string | undefined> = {};
-  if (weeklyNeedsDot(weekly)) navDots["/weekly"] = "";
+  if (weeklyNeedsDot(weekly)) navDots["/reports"] = "";
   if (user?.role === "ceo" && weekly?.ceo_pending > 0) navDots["/approvals"] = String(weekly.ceo_pending);
   const location = useLocation();
   const inMore = MORE_NAV.some((g) => g.items.some((i) => location.pathname.startsWith(i.to)));
@@ -217,8 +215,10 @@ export default function App() {
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/attendance" element={<Attendance />} />
         <Route path="/approvals" element={<Approvals />} />
-        <Route path="/trip-reports" element={<TripReports />} />
-        <Route path="/weekly" element={<WeeklyReports />} />
+        <Route path="/reports" element={<Reports />} />
+        {/* 예전 주소로 들어와도 통합 보고서 화면의 해당 탭으로 연결 */}
+        <Route path="/weekly" element={<Navigate to="/reports?tab=weekly" replace />} />
+        <Route path="/trip-reports" element={<Navigate to="/reports?tab=trip" replace />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/meetings" element={<Meetings />} />
         <Route path="/drive" element={<Drive />} />
