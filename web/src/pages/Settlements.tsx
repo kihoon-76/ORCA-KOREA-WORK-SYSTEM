@@ -187,6 +187,7 @@ function suggestImport(it: any, rows: any[]) {
 export default function Settlements() {
   const [imports, setImports] = useState<any[] | null>(null);
   const [settles, setSettles] = useState<Record<number, any>>({});
+  const [docs, setDocs] = useState<Record<number, number>>({});
   const [buyers, setBuyers] = useState<any[]>([]);
   const [ai, setAi] = useState(false);
   const [buyerFilter, setBuyerFilter] = useState("");
@@ -202,6 +203,7 @@ export default function Settlements() {
       const m: Record<number, any> = {};
       for (const s of r.items || []) m[s.import_id] = s;
       setSettles(m);
+      setDocs(r.docs || {});
       setBuyers(r.buyers || []);
       setAi(!!r.ai);
     });
@@ -228,11 +230,13 @@ export default function Settlements() {
       const res = computeChecks(imp, st, rule);
       const steps = st?.steps || {};
       const hasStatement = !!st && (st.st_total_krw != null || st.st_grand_krw != null || st.st_goods_krw != null);
-      const status = steps.final ? "done" : !hasStatement && !steps.statement ? "waiting" : res.mismatches > 0 ? "diff" : !steps.paid ? "unpaid" : "check";
-      return { imp, st, rule, res, steps, status };
+      const docCount = docs[imp.id] || 0;
+      // 간단 모드: 정산서류(파일)가 올라오면 "확인 대기", 확인 완료를 누르면 "확인 완료"
+      const status = steps.final ? "done" : docCount > 0 || hasStatement || steps.statement ? "check" : "waiting";
+      return { imp, st, rule, res, steps, status, docCount };
     })
     .sort((a, b) => String(b.imp.eta || b.imp.contract_date || "").localeCompare(String(a.imp.eta || a.imp.contract_date || ""))),
-  [imports, settles, buyerRuleMap]);
+  [imports, settles, docs, buyerRuleMap]);
 
   const buyerNames = useMemo(() => {
     const m = new Map<string, { name: string; open: number }>();
@@ -248,7 +252,8 @@ export default function Settlements() {
   const filtered = rows.filter((r) => {
     if (buyerFilter && normKey(r.imp.lc_bank) !== buyerFilter) return false;
     if (statusFilter === "todo" && r.status === "done") return false;
-    if (statusFilter !== "todo" && statusFilter !== "all" && r.status !== statusFilter) return false;
+    if (statusFilter === "diff" && !(r.status !== "done" && r.res.mismatches > 0)) return false;
+    if (!["todo", "all", "diff"].includes(statusFilter) && r.status !== statusFilter) return false;
     if (q) {
       const t = normKey(q);
       if (![r.imp.material_name, r.imp.supplier, r.imp.bl_no, r.imp.lc_bank].some((x) => normKey(x || "").includes(t))) return false;
@@ -260,10 +265,9 @@ export default function Settlements() {
     const scope = rows.filter((r) => !buyerFilter || normKey(r.imp.lc_bank) === buyerFilter);
     return {
       waiting: scope.filter((r) => r.status === "waiting").length,
-      diff: scope.filter((r) => r.status === "diff").length,
-      unpaidCount: scope.filter((r) => r.status !== "done" && r.res.balance != null && r.res.balance > 1000).length,
-      unpaidSum: scope.filter((r) => r.status !== "done" && r.res.balance != null && r.res.balance > 1000).reduce((a, r) => a + (r.res.balance || 0), 0),
-      finalWait: scope.filter((r) => r.status === "check" || r.status === "unpaid").length,
+      check: scope.filter((r) => r.status === "check").length,
+      done: scope.filter((r) => r.status === "done").length,
+      diff: scope.filter((r) => r.status !== "done" && r.res.mismatches > 0).length,
     };
   }, [rows, buyerFilter]);
 
@@ -286,10 +290,10 @@ export default function Settlements() {
 
       {/* 현황 숫자 */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiBox label="정산서 대기" value={`${kpi.waiting}건`} onClick={() => setStatusFilter("waiting")} />
-        <KpiBox label="금액 차이 있음" value={`${kpi.diff}건`} tone={kpi.diff ? "red" : undefined} onClick={() => setStatusFilter("diff")} />
-        <KpiBox label="입금 남은 금액" value={won(kpi.unpaidSum)} sub={`${kpi.unpaidCount}건`} onClick={() => setStatusFilter("unpaid")} />
-        <KpiBox label="최종 확인 대기" value={`${kpi.finalWait}건`} tone={kpi.finalWait ? "amber" : undefined} onClick={() => setStatusFilter("todo")} />
+        <KpiBox label="정산서 대기" sub="정산서류가 아직 안 올라온 건" value={`${kpi.waiting}건`} onClick={() => setStatusFilter("waiting")} />
+        <KpiBox label="확인 대기" sub="서류는 올라왔고 확인 전" value={`${kpi.check}건`} tone={kpi.check ? "amber" : undefined} onClick={() => setStatusFilter("check")} />
+        <KpiBox label="확인 완료" value={`${kpi.done}건`} onClick={() => setStatusFilter("done")} />
+        <KpiBox label="금액 차이 (참고)" sub="숫자를 입력한 건만 자동 대조" value={`${kpi.diff}건`} tone={kpi.diff ? "red" : undefined} onClick={() => setStatusFilter("diff")} />
       </div>
 
       {/* 필터 */}
@@ -303,11 +307,10 @@ export default function Settlements() {
           </button>
         ))}
         <select className="input ml-auto w-auto py-1 text-sm" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="todo">확인 필요 (최종 확인 전)</option>
+          <option value="todo">확인 필요 (확인 완료 전)</option>
           <option value="waiting">정산서 대기</option>
-          <option value="diff">금액 차이 있음</option>
-          <option value="unpaid">입금 대기</option>
-          <option value="check">최종 확인 대기</option>
+          <option value="check">확인 대기</option>
+          <option value="diff">금액 차이 있음 (참고)</option>
           <option value="done">확인 완료</option>
           <option value="all">전체</option>
         </select>
@@ -320,7 +323,7 @@ export default function Settlements() {
           <thead className="border-b border-outline-variant bg-surface-container-low">
             <tr>
               <th className="th">ETA</th><th className="th">원료 · 공급사</th><th className="th text-right">물량</th><th className="th">바이어 · 마진</th>
-              <th className="th text-right">청구액</th><th className="th">대조</th><th className="th text-right">입금 / 잔액</th><th className="th">진행</th><th className="th">최종 확인</th>
+              <th className="th text-right">청구액</th><th className="th">대조</th><th className="th text-right">입금 / 잔액</th><th className="th">정산서류</th><th className="th">확인</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-outline-variant">
@@ -348,7 +351,7 @@ export default function Settlements() {
                     </>
                   ) : "-"}
                 </td>
-                <td className="td"><StepDots steps={r.steps} /></td>
+                <td className="td whitespace-nowrap text-xs">{r.docCount ? <span className="font-semibold text-secondary">📎 {r.docCount}개</span> : <span className="text-on-surface-variant">없음</span>}</td>
                 <td className="td whitespace-nowrap text-xs">
                   {r.steps.final ? <span className="font-semibold text-green-700">✔ {r.steps.final.by}<br /><span className="font-normal text-on-surface-variant">{md(r.steps.final.at)}</span></span> : <span className="text-on-surface-variant">-</span>}
                 </td>
@@ -358,10 +361,10 @@ export default function Settlements() {
         </table>
         {filtered.length === 0 && <div className="py-12 text-center text-sm text-on-surface-variant">조건에 맞는 정산 건이 없습니다</div>}
       </div>
-      <p className="text-xs text-on-surface-variant">원료 수입현황에서 <b>구매자(Buyer)</b>가 입력된 건이 자동으로 여기에 나와요. 줄을 누르면 정산서 숫자 입력·대조·단계 체크를 할 수 있어요.</p>
+      <p className="text-xs text-on-surface-variant">원료 수입현황에서 <b>구매자(Buyer)</b>가 입력된 건이 자동으로 여기에 나와요. 줄을 눌러 <b>정산서류를 올리고 내용을 확인한 뒤 [확인 완료]</b>만 누르면 됩니다. 숫자 입력·자동 대조는 필요할 때만 쓰세요.</p>
 
       {openRow && (
-        <SettleDetail row={openRow} buyers={buyers} ai={ai} onClose={() => setOpenId(null)} onSaved={patchSettle} />
+        <SettleDetail row={openRow} buyers={buyers} ai={ai} onClose={() => { setOpenId(null); load(); }} onSaved={patchSettle} />
       )}
       {rulesOpen && (
         <BuyerRules buyers={buyers} suggestions={buyerNames.map(([, b]) => b.name)} onClose={() => setRulesOpen(false)} onChanged={setBuyers} />
@@ -386,23 +389,12 @@ function KpiBox({ label, value, sub, tone, onClick }: { label: string; value: st
 
 function CheckSummary({ status, res }: { status: string; res: any }) {
   if (status === "waiting") return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-500">정산서 대기</span>;
-  if (res.mismatches > 0) return <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">⚠ 차이 {res.mismatches}개</span>;
-  if (res.checks.length === 0) return <span className="text-xs text-on-surface-variant">대조할 숫자 없음</span>;
-  return <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700">✔ 일치</span>;
-}
-
-function StepDots({ steps }: { steps: any }) {
+  if (status === "done") return <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-700">✔ 확인 완료</span>;
   return (
-    <div className="flex items-center gap-1">
-      {STEPS.map((s) => {
-        const done = !!steps?.[s.key];
-        return (
-          <span key={s.key} title={`${s.label}${done ? ` — ${steps[s.key].by} ${md(steps[s.key].at)}` : " — 아직"}`}
-            className={`h-2.5 w-2.5 rounded-full ${done ? (s.key === "final" ? "bg-green-600" : "bg-secondary") : "border border-slate-300 bg-white"}`} />
-        );
-      })}
-      <span className="ml-1 text-[11px] text-on-surface-variant">{STEPS.filter((s) => steps?.[s.key]).length}/5</span>
-    </div>
+    <span className="inline-flex items-center gap-1">
+      <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">확인 대기</span>
+      {res.mismatches > 0 && <span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700">⚠ 차이 {res.mismatches}</span>}
+    </span>
   );
 }
 
@@ -467,7 +459,9 @@ function SettleDetail({ row, buyers, ai, onClose, onSaved }: { row: any; buyers:
 
   async function toggleStep(key: StepKey) {
     const done = !steps[key];
-    if (key === "final" && done && res.mismatches > 0 && !confirm(`대조 결과 차이가 ${res.mismatches}개 있어요. 그래도 최종 확인할까요?`)) return;
+    if (key === "final" && done && !row.docCount && !confirm("이 건에 올라온 정산서류가 아직 없어요. 그래도 확인 완료할까요?\n(방금 올렸다면 그대로 진행하셔도 됩니다)")) return;
+    if (key === "final" && done && res.mismatches > 0 && !confirm(`입력된 숫자 대조 결과 차이가 ${res.mismatches}개 있어요. 그래도 확인 완료할까요?`)) return;
+    if (key === "final" && !done && !confirm("확인 완료를 취소할까요?")) return;
     if (dirty && !confirm("저장하지 않은 수정 내용이 있어요. 단계만 체크하고 수정 내용은 나중에 저장할까요?")) return;
     try {
       const r = await api.post(`/settle/${imp.id}/step`, { step: key, done });
@@ -521,21 +515,44 @@ function SettleDetail({ row, buyers, ai, onClose, onSaved }: { row: any; buyers:
         <span>ETD {md(imp.etd)} → ETA {md(imp.eta)}</span>
       </div>
 
-      {/* 단계 체크 */}
-      <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-surface-container-low p-3">
-        {STEPS.map((s, i) => {
+      {/* 1) 정산서류 올리기 */}
+      <AttachmentPanel entityType="import" entityId={imp.id} category="settlement" label="💰 정산서류 (정산서·계산서·송금증 등)" />
+
+      {/* 2) 확인 완료 — 서류 보고 이것만 누르면 정산 처리 끝 */}
+      <div className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${steps.final ? "border-green-600 bg-green-50" : "border-amber-300 bg-amber-50"}`}>
+        {steps.final ? (
+          <>
+            <div className="text-sm">
+              <b className="text-green-700">✔ 확인 완료</b>
+              <span className="ml-2 text-xs text-on-surface-variant">{steps.final.by} · {md(steps.final.at)}</span>
+            </div>
+            <button className="btn-secondary text-xs" onClick={() => toggleStep("final")}>확인 취소</button>
+          </>
+        ) : (
+          <>
+            <div className="text-sm">
+              <b className="text-amber-800">{row.docCount ? "정산서류를 확인하고 아래 버튼을 눌러 주세요" : "정산서류를 위에 올린 뒤 확인해 주세요"}</b>
+              <div className="text-xs text-on-surface-variant">확인 완료를 누르면 이 건의 정산 처리가 끝나요. 숫자 입력은 하지 않아도 됩니다.</div>
+            </div>
+            <button className="btn-primary" onClick={() => toggleStep("final")}>✔ 확인 완료</button>
+          </>
+        )}
+      </div>
+
+      {/* 3) (선택) 숫자 입력·자동 대조 */}
+      <details className="mt-4 rounded-lg border border-outline-variant" open={!!(st0.st_total_krw ?? st0.st_grand_krw ?? st0.st_goods_krw)}>
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm font-semibold text-on-surface-variant">상세 숫자 입력 · 자동 대조 (선택)</summary>
+        <div className="p-3 pt-1">
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {STEPS.filter((s) => s.key !== "final").map((s) => {
           const d = steps[s.key];
           return (
             <button key={s.key} onClick={() => toggleStep(s.key)}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 text-left text-xs transition ${d ? (s.key === "final" ? "border-green-600 bg-green-50" : "border-secondary bg-secondary-fixed/50") : "border-slate-200 bg-white hover:bg-slate-50"}`}>
-              <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${d ? (s.key === "final" ? "bg-green-600 text-white" : "bg-secondary text-white") : "border border-slate-300 text-slate-400"}`}>{d ? "✔" : i + 1}</span>
-              <span>
-                <span className="block font-semibold text-on-surface">{s.label}</span>
-                <span className="block text-[10px] text-on-surface-variant">{d ? `${d.by} · ${md(d.at)}` : "누르면 체크"}</span>
-              </span>
-            </button>
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] ${d ? "border-secondary bg-secondary-fixed/50 font-semibold" : "border-slate-200 bg-white text-on-surface-variant hover:bg-slate-50"}`}
+              title={d ? `${d.by} · ${md(d.at)}` : "누르면 체크"}>{d ? "✔ " : ""}{s.label}</button>
           );
         })}
+        <span className="self-center text-[11px] text-on-surface-variant">세부 단계 체크도 필요하면 쓰세요</span>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-5">
@@ -638,10 +655,8 @@ function SettleDetail({ row, buyers, ai, onClose, onSaved }: { row: any; buyers:
         {dirty && <span className="text-xs text-amber-700">저장하지 않은 수정 내용이 있어요</span>}
         <button className="btn-primary" onClick={save} disabled={saving}>{saving ? "저장 중..." : "정산 내용 저장"}</button>
       </div>
-
-      <div className="mt-5">
-        <AttachmentPanel entityType="import" entityId={imp.id} category="settlement" label="💰 정산서류 (정산서·계산서·송금증 등)" />
-      </div>
+        </div>
+      </details>
     </Modal>
   );
 }
