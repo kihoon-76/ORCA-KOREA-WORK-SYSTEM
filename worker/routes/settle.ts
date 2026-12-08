@@ -29,11 +29,17 @@ function parseRow(r: any) {
 
 // ---------- 목록 ----------
 app.get("/", async (c) => {
-  const [s, b] = await Promise.all([
+  const [s, b, d] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM settlements").all(),
     c.env.DB.prepare("SELECT * FROM settle_buyers ORDER BY name").all(),
+    // 건별로 올라온 정산서류 개수 (파일함 백업 사본은 빼고 센다)
+    c.env.DB.prepare(
+      "SELECT entity_id, COUNT(*) AS n FROM attachments WHERE entity_type = 'import' AND category = 'settlement' AND backup_source_id IS NULL GROUP BY entity_id"
+    ).all(),
   ]);
-  return c.json({ items: (s.results || []).map(parseRow), buyers: b.results || [], ai: !!c.env.ANTHROPIC_API_KEY });
+  const docs: Record<number, number> = {};
+  for (const r of (d.results || []) as any[]) docs[Number(r.entity_id)] = Number(r.n) || 0;
+  return c.json({ items: (s.results || []).map(parseRow), buyers: b.results || [], docs, ai: !!c.env.ANTHROPIC_API_KEY });
 });
 
 // ---------- 건별 저장 (없으면 새로 만든다) ----------
@@ -76,8 +82,12 @@ app.post("/:importId{[0-9]+}/step", async (c) => {
   const row: any = await c.env.DB.prepare("SELECT steps FROM settlements WHERE import_id = ?").bind(importId).first();
   let steps: any = {};
   try { steps = JSON.parse(row?.steps || "{}") || {}; } catch { steps = {}; }
-  if (done) steps[step] = { at: new Date().toISOString(), by: c.get("user").name };
-  else delete steps[step];
+  const mark = { at: new Date().toISOString(), by: c.get("user").name };
+  if (done) {
+    steps[step] = mark;
+    // 간단 모드: 정산서류 보고 "확인 완료"만 누르면 앞 단계(정산서 수령)도 같이 처리된 것으로 본다
+    if (step === "final" && !steps.statement) steps.statement = mark;
+  } else delete steps[step];
   await c.env.DB.prepare("UPDATE settlements SET steps = ?, updated_by = ?, updated_at = datetime('now') WHERE import_id = ?")
     .bind(JSON.stringify(steps), c.get("user").uid, importId).run();
   const fresh = await c.env.DB.prepare("SELECT * FROM settlements WHERE import_id = ?").bind(importId).first();
