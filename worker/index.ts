@@ -23,6 +23,7 @@ import stockRoutes from "./routes/stock";
 import planRoutes from "./routes/plan";
 import docsRoutes from "./routes/docs";
 import fundsRoutes from "./routes/funds";
+import partnersRoutes from "./routes/partners";
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -49,6 +50,7 @@ api.route("/stock", stockRoutes);
 api.route("/plan", planRoutes);
 api.route("/docs", docsRoutes);
 api.route("/funds", fundsRoutes);
+api.route("/partners", partnersRoutes);
 
 // 대시보드 요약
 api.get("/dashboard", authMiddleware, async (c) => {
