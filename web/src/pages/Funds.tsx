@@ -4,7 +4,7 @@ import { PageHeader, Spinner, Modal, Field, Icon, useList } from "../components/
 
 // 자금 일정 캘린더 — 오르카 입금(진한 초록) · 대행사 송금/LC(참고, 연한 파랑) · 점선 = 예상/미정
 type Row = {
-  id: number; partner?: string; item: string; kind?: string; flow: "orca" | "agent";
+  id: number; payer?: string; payee?: string; partner?: string; item: string; kind?: string; flow: "orca" | "agent";
   amount?: number | null; currency?: string; start_date?: string | null; end_date?: string | null;
   confidence?: string; status: "planned" | "done"; note?: string;
 };
@@ -17,6 +17,10 @@ const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const md = (s?: string | null) => (s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : "");
+// 자금 흐름: 보내는 곳 → 받는 곳 (비어 있으면 구분·대행사로 추정)
+export function payer(r: Partial<Row>) { return (r.payer || "").trim() || (r.flow === "orca" ? "오르카" : (r.partner || "대행사")); }
+export function payee(r: Partial<Row>) { return (r.payee || "").trim() || (r.flow === "orca" ? (r.partner && r.partner !== "오르카 직접" ? r.partner : "?") : "공급사"); }
+const route = (r: Partial<Row>) => `${payer(r)} → ${payee(r)}`;
 const pkey = (r: Row) => (r.partner || "").trim() || "(미지정)";
 const soft = (r: Row) => ["예상", "미정", "확인 필요"].includes(r.confidence || "");
 
@@ -150,9 +154,10 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
                   </div>
                   <div className="space-y-1">
                     {list.map((r) => (
-                      <button key={r.id} onClick={() => setEv({ ...r })} title={`${r.item}\n${r.kind || ""} · ${money(r.amount, r.currency)}\n${r.note || ""}`}
+                      <button key={r.id} onClick={() => setEv({ ...r })} title={`${route(r)}\n${r.item}\n${r.kind || ""} · ${money(r.amount, r.currency)}\n${r.note || ""}`}
                         className={`block w-full rounded px-1.5 py-0.5 text-left leading-tight ${chipClass(r)}`}>
-                        <div className="truncate font-semibold">{r.status === "done" ? "✔ " : ""}{r.partner ? `[${r.partner}] ` : ""}{r.item}</div>
+                        <div className="truncate text-[10px] font-bold opacity-95">{r.status === "done" ? "✔ " : ""}{route(r)}</div>
+                        <div className="truncate font-semibold">{r.item}</div>
                         <div className="truncate text-[10px] opacity-90">{money(r.amount, r.currency, true)}{r.end_date && r.end_date !== r.start_date ? ` · ~${md(r.end_date)}` : ""}</div>
                       </button>
                     ))}
@@ -188,6 +193,11 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
                 <input className="input" list="fund-partners" value={ev.partner || ""} onChange={(e) => setEv({ ...ev, partner: e.target.value })} />
                 <datalist id="fund-partners">{PARTNERS.map((p) => <option key={p} value={p} />)}</datalist>
               </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="보내는 곳"><input className="input" list="fund-parties" value={ev.payer ?? ""} placeholder={payer({ ...ev, payer: "" })} onChange={(e) => setEv({ ...ev, payer: e.target.value })} /></Field>
+              <Field label="받는 곳"><input className="input" list="fund-parties" value={ev.payee ?? ""} placeholder={payee({ ...ev, payee: "" })} onChange={(e) => setEv({ ...ev, payee: e.target.value })} /></Field>
+              <datalist id="fund-parties">{["오르카", ...PARTNERS.filter((p) => p !== "오르카 직접"), "Pawanputra", "Idhan", "Excellence", "PT.NMS", "Solana", "Mewah"].map((p) => <option key={p} value={p} />)}</datalist>
             </div>
             <Field label="내용 (거래·품목)"><input className="input" value={ev.item || ""} onChange={(e) => setEv({ ...ev, item: e.target.value })} placeholder="예: Pawanputra ES2826 잔금" /></Field>
             <Field label="종류">
@@ -226,13 +236,14 @@ function ListTable({ rows, onOpen, onToggle, filter }: { rows: Row[]; onOpen: (r
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-sm">
         <thead><tr className="border-b border-outline-variant text-left text-xs text-on-surface-variant">
-          <th className="py-2">날짜</th><th>{filter}</th><th>내용</th><th>종류</th><th className="text-right">금액</th><th>확정</th><th>메모</th><th className="text-center">완료</th>
+          <th className="py-2">날짜</th><th>{filter}</th><th>자금 흐름</th><th>내용</th><th>종류</th><th className="text-right">금액</th><th>확정</th><th>메모</th><th className="text-center">완료</th>
         </tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={`cursor-pointer border-b border-outline-variant/60 hover:bg-surface-container-low ${r.status === "done" ? "text-slate-400 line-through" : ""}`} onClick={() => onOpen(r)}>
               <td className="whitespace-nowrap py-2">{r.start_date ? md(r.start_date) : "-"}{r.end_date && r.end_date !== r.start_date ? `~${md(r.end_date)}` : ""}</td>
               <td className="whitespace-nowrap"><span className={`mr-1 inline-block h-2 w-2 rounded-full ${r.flow === "orca" ? "bg-green-700" : "bg-sky-300"}`} />{r.partner}</td>
+              <td className="whitespace-nowrap text-xs font-semibold">{payer(r)} <span className="text-on-surface-variant">→</span> {payee(r)}</td>
               <td className="font-medium">{r.item}</td>
               <td className="whitespace-nowrap text-xs">{r.kind}</td>
               <td className="whitespace-nowrap text-right">{money(r.amount, r.currency)}</td>
