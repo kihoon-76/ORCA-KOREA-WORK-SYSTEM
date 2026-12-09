@@ -40,17 +40,19 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   const { items, loading, reload } = useList<Row>("/funds");
   const today = ymd(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [showAgent, setShowAgent] = useState(false); // 처음엔 오르카가 입금할 돈만
+  const [showAgent, setShowAgent] = useState(true); // 달력: 대행사 송금·LC도 기본 표시
+  const [listAgent, setListAgent] = useState(false); // 목록: 처음엔 오르카가 입금할 돈만
   const [pSel, setPSel] = useState<string[] | null>(null); // 대행사 필터 (null = 전체)
   const [showDone, setShowDone] = useState(true);
   const [ev, setEv] = useState<Partial<Row> | null>(null);
 
-  const base = items.filter((r) => (showAgent || r.flow === "orca") && (showDone || r.status !== "done"));
+  const base = items.filter((r) => (showAgent || listAgent || r.flow === "orca") && (showDone || r.status !== "done"));
   const partners = Array.from(new Set(base.map(pkey))).sort((a, b) => a.localeCompare(b, "ko"));
   const visible = base.filter((r) => !pSel || pSel.includes(pkey(r)));
   const pf = <PartnerFilter all={partners} sel={pSel} onChange={setPSel} />;
-  const inMonth = visible.filter((r) => r.start_date && r.start_date.slice(0, 7) === month);
-  const undated = visible.filter((r) => !r.start_date);
+  const listRows = visible.filter((r) => listAgent || r.flow === "orca");
+  const inMonth = listRows.filter((r) => r.start_date && r.start_date.slice(0, 7) === month);
+  const undated = listRows.filter((r) => !r.start_date);
 
   const kpi = useMemo(() => {
     const mine = items.filter((r) => r.flow === "orca" && r.status !== "done" && r.start_date?.slice(0, 7) === month);
@@ -75,7 +77,7 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   }, [month]);
   const byDay = useMemo(() => {
     const m: Record<string, Row[]> = {};
-    for (const r of visible) if (r.start_date) (m[r.start_date] ||= []).push(r);
+    for (const r of visible) if (r.start_date && (showAgent || r.flow === "orca")) (m[r.start_date] ||= []).push(r);
     return m;
   }, [visible]);
 
@@ -125,7 +127,7 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
           <button className="text-xs text-secondary hover:underline" onClick={() => setMonth(today.slice(0, 7))}>오늘</button>
           <div className="flex-1" />
           {pf}
-          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showAgent} onChange={(e) => setShowAgent(e.target.checked)} />대행사 송금·LC(참고)도 보기</label>
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showAgent} onChange={(e) => setShowAgent(e.target.checked)} />달력에 대행사 송금·LC(참고) 표시</label>
           <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />완료 건 보기</label>
         </div>
         <div className="mb-3 flex flex-wrap gap-3 text-[11px] text-on-surface-variant">
@@ -163,7 +165,10 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
       </div>
 
       <div className="card p-4">
-        <h3 className="mb-2 font-bold text-primary">{m}월 목록</h3>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold text-primary">{m}월 목록 <span className="text-xs font-normal text-on-surface-variant">{listAgent ? "(오르카 입금 + 대행사 송금·LC)" : "(오르카가 입금할 돈)"}</span></h3>
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={listAgent} onChange={(e) => setListAgent(e.target.checked)} />목록에 대행사 송금·LC도 보기</label>
+        </div>
         <ListTable rows={inMonth} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
         <h3 className="mb-2 mt-5 font-bold text-primary">날짜 미정</h3>
         <ListTable rows={undated} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
