@@ -34,6 +34,29 @@ function stageIdx(status: string) {
   return i >= 0 ? i : (LEGACY_STAGE[status] ?? 0);
 }
 
+// 목록에 보이는 상태: 날짜와 세부 단계로 자동 판단 (선적전 → 이동중 → 도착 → 통관중 → 입고완료)
+export const DISP = [
+  { k: "before", l: "선적전", cls: "bg-slate-100 text-slate-600 ring-slate-200" },
+  { k: "moving", l: "이동중", cls: "bg-blue-50 text-blue-700 ring-blue-200" },
+  { k: "arrived", l: "도착", cls: "bg-amber-50 text-amber-700 ring-amber-200" },
+  { k: "customs", l: "통관중", cls: "bg-violet-50 text-violet-700 ring-violet-200" },
+  { k: "done", l: "입고완료", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
+] as const;
+function todayStr() { const t = new Date(); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; }
+export function dispStatus(r: any): string {
+  if (["stored", "processed", "released", "settled", "delivered", "done", "cleared", "melt_in", "melt_out"].includes(r.status)) return "done";
+  if (r.status === "customs") return "customs";
+  const t = todayStr();
+  if (r.eta && r.eta <= t) return "arrived";
+  if ((r.etd && r.etd <= t) || r.status === "shipped" || r.status === "arrived") return r.status === "arrived" ? "arrived" : "moving";
+  return "before";
+}
+export function StatusChip({ r }: { r: any }) {
+  const d = DISP.find((x) => x.k === dispStatus(r))!;
+  return <span className={`inline-flex items-center rounded px-2 py-0.5 text-[12px] font-semibold ring-1 ring-inset ${d.cls}`}>{d.l}</span>;
+}
+const PAGE_SIZE = 10;
+
 function uniqueOptions(items: any[], key: string, numeric = false) {
   const m = new Map<string, number>();
   for (const r of items) {
@@ -44,8 +67,8 @@ function uniqueOptions(items: any[], key: string, numeric = false) {
 }
 
 // 테이블 셀 바로 수정용 인라인 입력 (바깥 클릭으로 인한 행 펼치기 토글 방지 포함)
-function EditableCell({ value, onCommit, type = "text", placeholder, className = "", width, padX }:
-  { value: any; onCommit: (v: string) => void; type?: string; placeholder?: string; className?: string; width?: number; padX?: number }) {
+function EditableCell({ value, onCommit, type = "text", placeholder, className = "", width, padX, list }:
+  { value: any; onCommit: (v: string) => void; type?: string; placeholder?: string; className?: string; width?: number; padX?: number; list?: string }) {
   const [v, setV] = useState(value ?? "");
   useEffect(() => { setV(value ?? ""); }, [value]);
   // width/padX는 인라인 style로 지정한다 — Tailwind의 w-full(기본값)·px-1.5(기본값)와
@@ -56,6 +79,7 @@ function EditableCell({ value, onCommit, type = "text", placeholder, className =
   return (
     <input
       type={type}
+      list={list}
       placeholder={placeholder}
       className={`${width ? "" : "w-full"} min-w-0 truncate rounded border border-transparent bg-transparent ${padX == null ? "px-1.5" : ""} py-1 text-sm text-slate-700 hover:border-slate-200 focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-1 focus:ring-brand-400 ${className}`}
       style={{ ...(width ? { width, flexShrink: 0 } : {}), ...(padX != null ? { paddingLeft: padX, paddingRight: padX } : {}) }}
@@ -833,7 +857,9 @@ export default function TradeModule({ config }: { config: Config }) {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [dateSort, setDateSort] = useState<{ key: "contract_date" | "etd" | "eta"; dir: "asc" | "desc" } | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [collapsedStages, setCollapsedStages] = useState<Set<number>>(new Set());
+  const [showAll, setShowAll] = useState(false);
+  const [partnerNames, setPartnerNames] = useState<string[]>([]);
+  useEffect(() => { api.get("/partners").then((r: any) => setPartnerNames((r.items || []).map((p: any) => p.name))).catch(() => {}); }, []);
   // BL번호/메모는 평소엔 숨겨두고, 클릭한 것만 펼쳐서 보여준다 (행 펼침칸이 너무 커지지 않도록)
   const [openSubPanels, setOpenSubPanels] = useState<Set<string>>(new Set());
   // 품질규격에서 입력 중인 AV/IV/S 값을 저장 전에도 원가계산 쪽에 바로 반영하기 위한 건별 임시 저장소
@@ -877,10 +903,13 @@ export default function TradeModule({ config }: { config: Config }) {
       const sel = filters[f.key];
       if (sel && (r[f.key] || "").toString().trim() !== sel) return false;
     }
-    if (filters.status && r.status !== filters.status) return false;
+    if (filters.status && dispStatus(r) !== filters.status) return false;
     return true;
   });
-  if (dateSort) {
+  if (!dateSort) {
+    // 기본: 계약 순서 (최근 계약이 위)
+    filtered = [...filtered].sort((a, b) => (b.contract_date || b.created_at || "").localeCompare(a.contract_date || a.created_at || "") || b.id - a.id);
+  } else {
     const { key, dir } = dateSort;
     filtered = [...filtered].sort((a, b) => {
       const av = a[key] || "", bv = b[key] || "";
@@ -891,20 +920,8 @@ export default function TradeModule({ config }: { config: Config }) {
     });
   }
 
-  // 진행상황 단계별로 묶어서 보여준다 (각 묶음 제목은 "계약 - 선적 - ... - 현재단계" 형태)
-  const groups: { idx: number; stageLabel: string; label: string; rows: any[] }[] = [];
-  for (let i = 0; i < STAGES.length; i++) {
-    const rows = filtered.filter((r: any) => stageIdx(r.status) === i);
-    if (rows.length) groups.push({ idx: i, stageLabel: STAGES[i].l, label: STAGES.slice(0, i + 1).map((s) => s.l).join(" - "), rows });
-  }
-
-  function toggleStageCollapsed(idx: number) {
-    setCollapsedStages((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx); else next.add(idx);
-      return next;
-    });
-  }
+  const shown = showAll ? filtered : filtered.slice(0, PAGE_SIZE);
+  const hiddenCount = filtered.length - shown.length;
 
   function toggleDateSort(key: "contract_date" | "etd" | "eta") {
     setDateSort((s) => {
@@ -931,7 +948,7 @@ export default function TradeModule({ config }: { config: Config }) {
 
   async function save() {
     const body: any = {
-      contract_date: row.contract_date, material_name: row.material_name, lc_bank: row.lc_bank, lc_no: row.lc_no,
+      contract_date: row.contract_date, contract_no: row.contract_no, material_name: row.material_name, lc_bank: row.lc_bank, lc_no: row.lc_no,
       quantity: num(row.quantity), unit: row.unit, unit_price: num(row.unit_price), currency: row.currency,
       incoterms: row.incoterms, payment_type: row.payment_type,
       etd: row.etd, eta: row.eta, note: row.note,
@@ -1026,17 +1043,19 @@ export default function TradeModule({ config }: { config: Config }) {
           <div className="flex items-center gap-3 px-4 py-1.5 text-xs text-slate-400">
             <select className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-600" value={filters.status || ""}
               onChange={(e) => setFilters((p) => ({ ...p, status: e.target.value }))}>
-              <option value="">진행상황 (전체)</option>
-              {STAGES.map((s) => <option key={s.v} value={s.v}>{s.l}</option>)}
+              <option value="">상태 (전체)</option>
+              {DISP.map((s) => <option key={s.k} value={s.k}>{s.l}</option>)}
             </select>
             {activeFilterCount > 0 && (
               <button className="text-brand-600 hover:underline" onClick={() => setFilters({})}>필터 초기화</button>
             )}
             <span className="ml-auto">{filtered.length}건 표시 (전체 {items.length}건)</span>
           </div>
+          <datalist id="partner-names">{partnerNames.map((n) => <option key={n} value={n} />)}</datalist>
           <div className="overflow-x-auto">
           <table className="table-compact w-full table-fixed">
             <colgroup>
+              <col style={{ width: 84 }} />
               <col style={{ width: 92 }} />
               <col style={{ width: 150 }} />
               <col style={{ width: 140 }} />
@@ -1047,7 +1066,8 @@ export default function TradeModule({ config }: { config: Config }) {
               <col style={{ width: 98 }} />
               <col style={{ width: 58 }} />
             </colgroup>
-            <thead><tr className="bg-slate-50">
+            <thead><tr>
+              <th className="th">상태</th>
               <SortHeader label="계약일자" active={dateSort?.key === "contract_date"} dir={dateSort?.key === "contract_date" ? dateSort.dir : null} onClick={() => toggleDateSort("contract_date")} />
               <FilterHeader label="원료명" value={filters.material_name || ""} options={uniqueOptions(items, "material_name")} onChange={(v) => setFilters((p) => ({ ...p, material_name: v }))} />
               <FilterHeader label={config.partnerLabel} value={filters[config.partnerKey] || ""} options={uniqueOptions(items, config.partnerKey)} onChange={(v) => setFilters((p) => ({ ...p, [config.partnerKey]: v }))} />
@@ -1060,31 +1080,20 @@ export default function TradeModule({ config }: { config: Config }) {
             </tr></thead>
             <tbody>
               {filtered.length === 0 ? (
-                <tr><td className="td text-center text-slate-400" colSpan={9}>조건에 맞는 데이터가 없습니다</td></tr>
-              ) : groups.map((g) => {
-                const collapsed = collapsedStages.has(g.idx);
-                return (
-                <Fragment key={g.idx}>
-                  <tr className="cursor-pointer bg-brand-100 hover:bg-brand-200" onClick={() => toggleStageCollapsed(g.idx)}>
-                    <td colSpan={9} className="px-4 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className={`material-symbols-outlined text-[18px] text-brand-700 transition-transform ${collapsed ? "-rotate-90" : ""}`}>expand_more</span>
-                        <span className="text-sm font-bold text-brand-800">{g.label}</span>
-                        <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-brand-700">{g.rows.length}건</span>
-                      </div>
-                    </td>
-                  </tr>
-                  {!collapsed && g.rows.map((r) => (
+                <tr><td className="td text-center text-slate-400" colSpan={10}>조건에 맞는 데이터가 없습니다</td></tr>
+              ) : shown.map((r) => (
+
                     <Fragment key={r.id}>
                       <tr className="cursor-pointer border-b border-slate-100 hover:bg-slate-50"
                         onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}>
+                        <td className="td"><StatusChip r={r} /></td>
                         <td className="td overflow-hidden px-1">
                           <CompactDateCell value={r.contract_date} onCommit={(v) => commitField(r, "contract_date", v)} showWeekday />
                         </td>
                         <td className="td"><EditableCell value={r.material_name} onCommit={(v) => commitField(r, "material_name", v)} className="font-medium" /></td>
-                        <td className="td"><EditableCell value={r[config.partnerKey]} onCommit={(v) => commitField(r, config.partnerKey, v)} /></td>
+                        <td className="td"><EditableCell list="partner-names" value={r[config.partnerKey]} onCommit={(v) => commitField(r, config.partnerKey, v)} /></td>
                         <td className="td">
-                          <EditableCell value={r.lc_bank} onCommit={(v) => commitField(r, "lc_bank", v)} />
+                          <EditableCell list="partner-names" value={r.lc_bank} onCommit={(v) => commitField(r, "lc_bank", v)} />
                         </td>
                         <td className="td overflow-hidden">
                           <div className="flex items-center gap-0.5">
@@ -1124,17 +1133,9 @@ export default function TradeModule({ config }: { config: Config }) {
                       </tr>
                       {expandedId === r.id && (
                         <tr>
-                          <td colSpan={9} className="border-b border-slate-200 bg-slate-50 px-4 py-4">
-                            <div className="flex flex-wrap items-center gap-3" onClick={(e) => e.stopPropagation()}>
-                              <div className="shrink-0 text-sm font-semibold text-slate-600">📊 진행상황</div>
-                              <StagePipeline status={r.status} onSelect={(v) => setStage(r, v)} />
-                            </div>
+                          <td colSpan={10} className="border-b border-outline-variant bg-surface-container-low px-4 py-4">
+                            <DealInfo r={r} kind={config.kind} onCommit={(f, v) => commitField(r, f, v)} onStage={(v) => setStage(r, v)} />
                             <div className="mt-2 flex flex-wrap gap-2" onClick={(e) => e.stopPropagation()}>
-                              <button type="button"
-                                className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${openSubPanels.has(`bl_${r.id}`) ? "border-brand-300 bg-brand-50 text-brand-700" : "border-slate-200 bg-white text-slate-500 hover:bg-slate-100"}`}
-                                onClick={() => toggleSubPanel(`bl_${r.id}`)}>
-                                🚢 BL번호{r.bl_no ? ` · ${r.bl_no}` : ""}
-                              </button>
                               <button type="button"
                                 className={`rounded-full border px-2.5 py-1 text-xs font-semibold transition ${openSubPanels.has(`note_${r.id}`) ? "border-brand-300 bg-brand-50 text-brand-700" : "border-slate-200 bg-white text-slate-500 hover:bg-slate-100"}`}
                                 onClick={() => toggleSubPanel(`note_${r.id}`)}>
@@ -1155,9 +1156,6 @@ export default function TradeModule({ config }: { config: Config }) {
                                 </>
                               )}
                             </div>
-                            {openSubPanels.has(`bl_${r.id}`) && (
-                              <InlineField icon="🚢" label="BL번호" value={r.bl_no} placeholder="B/L 번호를 입력하세요" onCommit={(v) => commitField(r, "bl_no", v)} />
-                            )}
                             {openSubPanels.has(`note_${r.id}`) && (
                               <NoteBox value={r.note} onCommit={(v) => commitField(r, "note", v)} />
                             )}
@@ -1186,10 +1184,21 @@ export default function TradeModule({ config }: { config: Config }) {
                         </tr>
                       )}
                     </Fragment>
-                  ))}
-                </Fragment>
-                );
-              })}
+              ))}
+              {hiddenCount > 0 && (
+                <tr><td colSpan={10} className="p-0">
+                  <button className="flex w-full items-center justify-center gap-1 py-2.5 text-[13px] font-medium text-secondary hover:bg-surface-container-low" onClick={() => setShowAll(true)}>
+                    <span className="material-symbols-outlined text-[18px]">expand_more</span>더보기 ({hiddenCount}건 더)
+                  </button>
+                </td></tr>
+              )}
+              {showAll && filtered.length > PAGE_SIZE && (
+                <tr><td colSpan={10} className="p-0">
+                  <button className="flex w-full items-center justify-center gap-1 py-2.5 text-[13px] font-medium text-on-surface-variant hover:bg-surface-container-low" onClick={() => setShowAll(false)}>
+                    <span className="material-symbols-outlined text-[18px]">expand_less</span>접기
+                  </button>
+                </td></tr>
+              )}
             </tbody>
           </table>
           </div>
@@ -1202,8 +1211,9 @@ export default function TradeModule({ config }: { config: Config }) {
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Field label="계약일자"><input type="date" className="input" value={row.contract_date || ""} onChange={(e) => setRow({ ...row, contract_date: e.target.value })} /></Field>
               <Field label="원료명"><input className="input" value={row.material_name || ""} onChange={(e) => setRow({ ...row, material_name: e.target.value })} /></Field>
-              <Field label={config.partnerLabel}><input className="input" value={row[config.partnerKey] || ""} onChange={(e) => setRow({ ...row, [config.partnerKey]: e.target.value })} /></Field>
-              <Field label={`${lcLabel} 회사/은행`}><input className="input" value={row.lc_bank || ""} onChange={(e) => setRow({ ...row, lc_bank: e.target.value })} /></Field>
+              <Field label={config.partnerLabel}><input className="input" list="partner-names" value={row[config.partnerKey] || ""} onChange={(e) => setRow({ ...row, [config.partnerKey]: e.target.value })} /></Field>
+              <Field label={`${lcLabel} 회사/은행`}><input className="input" list="partner-names" value={row.lc_bank || ""} onChange={(e) => setRow({ ...row, lc_bank: e.target.value })} /></Field>
+              <Field label="계약번호"><input className="input" value={row.contract_no || ""} onChange={(e) => setRow({ ...row, contract_no: e.target.value })} /></Field>
               <Field label="LC번호"><input className="input" value={row.lc_no || ""} onChange={(e) => setRow({ ...row, lc_no: e.target.value })} /></Field>
               <Field label="물량"><input type="number" className="input" value={row.quantity ?? ""} onChange={(e) => setRow({ ...row, quantity: e.target.value })} /></Field>
               <Field label="단위"><input className="input" value={row.unit || ""} onChange={(e) => setRow({ ...row, unit: e.target.value })} /></Field>
@@ -1224,7 +1234,7 @@ export default function TradeModule({ config }: { config: Config }) {
               <Field label="ETD (출항)"><input type="date" className="input" value={row.etd || ""} onChange={(e) => setRow({ ...row, etd: e.target.value })} /></Field>
               <Field label="ETA (도착)"><input type="date" className="input" value={row.eta || ""} onChange={(e) => setRow({ ...row, eta: e.target.value })} /></Field>
             </div>
-            <Field label="비고"><textarea className="input" rows={2} value={row.note || ""} onChange={(e) => setRow({ ...row, note: e.target.value })} /></Field>
+            <Field label="메모"><textarea className="input" rows={2} value={row.note || ""} onChange={(e) => setRow({ ...row, note: e.target.value })} /></Field>
             {row._copyOf && <p className="rounded bg-brand-50 px-3 py-2 text-xs text-brand-700">기존 계약 내용을 복사해 왔어요. 계약일·물량·단가·ETD/ETA 등 달라진 부분만 고쳐서 등록하세요. (BL·LC번호, 서류는 복사되지 않아요)</p>}
             <p className="text-xs text-slate-400">등록 후 목록에서 행을 클릭하면 계약서·선적서류를 바로 첨부할 수 있어요.</p>
             <div className="flex justify-end gap-2">
@@ -1240,3 +1250,60 @@ export default function TradeModule({ config }: { config: Config }) {
 
 function num(v: any) { return v === "" || v == null ? null : Number(v); }
 function fmt(v: number) { return Number(v).toLocaleString(); }
+
+// 거래 정보 — 계약 · L/C · 선적 · 통관/입고를 정해진 칸으로 (메모에 섞어 쓰지 않도록)
+function DealInfo({ r, kind, onCommit, onStage }: { r: any; kind: string; onCommit: (field: string, v: string) => void; onStage: (v: string) => void }) {
+  const F = ({ label, field, type = "text", placeholder }: { label: string; field: string; type?: string; placeholder?: string }) => (
+    <label className="grid grid-cols-[88px_1fr] items-center gap-2">
+      <span className="text-[12px] text-on-surface-variant">{label}</span>
+      <EditableCell type={type} value={r[field]} placeholder={placeholder || "-"} onCommit={(v) => onCommit(field, v)} className="!text-[13px]" />
+    </label>
+  );
+  const Box = ({ title, icon, children }: { title: string; icon: string; children: any }) => (
+    <div className="rounded-lg border border-outline-variant bg-white p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-on-surface">
+        <span className="material-symbols-outlined text-[17px] text-on-surface-variant">{icon}</span>{title}
+      </div>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+  return (
+    <div onClick={(e) => e.stopPropagation()}>
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-[13px] font-semibold text-on-surface">거래 정보</span>
+        <StatusChip r={r} />
+      </div>
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <Box title="계약" icon="description">
+          <F label="계약번호" field="contract_no" placeholder="예: SC-001/NMS" />
+          <F label="계약일" field="contract_date" type="date" />
+          <F label="인코텀즈" field="incoterms" placeholder="FOB / CFR / CIF" />
+          <F label="결제" field="payment_type" placeholder="LC / TT" />
+        </Box>
+        <Box title="L/C" icon="account_balance">
+          <F label="L/C 번호" field="lc_no" />
+          <F label="개설일" field="lc_open_date" type="date" />
+          <F label="최종 선적일" field="lc_latest_shipment" type="date" />
+          <F label="유효기일" field="lc_expiry" type="date" />
+        </Box>
+        <Box title="선적" icon="directions_boat">
+          <F label="선박·항차" field="vessel" />
+          <F label="B/L 번호" field="bl_no" />
+          <F label="선적항" field="pol" placeholder="예: Vizag" />
+          <F label="도착항" field="pod" placeholder="예: Busan" />
+        </Box>
+        <Box title={kind === "import" ? "통관 · 입고" : "통관 · 출고"} icon="inventory">
+          <F label="신고번호" field="customs_no" />
+          <F label="통관일" field="customs_date" type="date" />
+          <label className="grid grid-cols-[88px_1fr] items-center gap-2">
+            <span className="text-[12px] text-on-surface-variant">세부 단계</span>
+            <select className="rounded border border-transparent bg-transparent px-1 py-1 text-[13px] hover:border-outline-variant focus:border-secondary"
+              value={STAGES.some((x) => x.v === r.status) ? r.status : STAGES[stageIdx(r.status)].v} onChange={(e) => onStage(e.target.value)}>
+              {STAGES.map((x) => <option key={x.v} value={x.v}>{x.l}</option>)}
+            </select>
+          </label>
+        </Box>
+      </div>
+    </div>
+  );
+}
