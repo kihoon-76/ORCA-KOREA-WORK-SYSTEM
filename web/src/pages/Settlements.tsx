@@ -1,3 +1,5 @@
+import Funds from "./Funds";
+import { useSearchParams } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { Spinner, Modal, Icon, PageHeader } from "../components/ui";
@@ -184,7 +186,7 @@ function suggestImport(it: any, rows: any[]) {
 }
 
 // ───────────────────────── 페이지 ─────────────────────────
-export default function Settlements() {
+function SettleCheck() {
   const [imports, setImports] = useState<any[] | null>(null);
   const [settles, setSettles] = useState<Record<number, any>>({});
   const [docs, setDocs] = useState<Record<number, number>>({});
@@ -280,13 +282,13 @@ export default function Settlements() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="정산 관리" subtitle="바이어 회사(HFS·KP HANSUK·DASAN BIO 등)가 보낸 정산서를 수입 건별로 대조하고, 단계별로 확인합니다"
-        action={
-          <div className="flex gap-2">
-            <button className="btn-secondary" onClick={() => setRulesOpen(true)}>바이어 마진 규칙</button>
-            <button className="btn-primary" onClick={() => setUploadOpen(true)}>📄 정산서 올리기 (자동 읽기)</button>
-          </div>
-        } />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-on-surface-variant">바이어 회사(HFS·KP HANSUK·DASAN BIO 등)가 보낸 정산서를 수입 건별로 확인합니다</p>
+        <div className="flex gap-2">
+          <button className="btn-secondary" onClick={() => setRulesOpen(true)}>바이어 마진 규칙</button>
+          <button className="btn-primary" onClick={() => setUploadOpen(true)}>📄 정산서 올리기 (자동 읽기)</button>
+        </div>
+      </div>
 
       {/* 현황 숫자 */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -896,5 +898,26 @@ function BulkUpload({ ai, rows, onClose, onApplied }: { ai: boolean; rows: any[]
         </>
       )}
     </Modal>
+  );
+}
+
+// 정산 관리 = [자금 일정 캘린더] + [정산 확인] 두 탭. 자금 일정이 먼저 보인다.
+export default function Settlements() {
+  const [sp, setSp] = useSearchParams();
+  const tab = sp.get("tab") === "check" ? "check" : "funds";
+  const TABS: [string, string, string][] = [["funds", "자금 일정 캘린더", "calendar_month"], ["check", "정산 확인", "fact_check"]];
+  return (
+    <div>
+      <PageHeader title="정산 관리" subtitle="자금 일정(입금·송금·LC)과 바이어 정산서 확인을 한 곳에서 봅니다" />
+      <div className="mb-5 flex gap-1 border-b border-outline-variant">
+        {TABS.map(([k, label, icon]) => (
+          <button key={k} onClick={() => setSp(k === "funds" ? {} : { tab: k }, { replace: true })}
+            className={`-mb-px flex items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-semibold ${tab === k ? "border-primary text-primary" : "border-transparent text-on-surface-variant hover:text-primary"}`}>
+            <span className="material-symbols-outlined" style={{ fontSize: 18 }}>{icon}</span>{label}
+          </button>
+        ))}
+      </div>
+      {tab === "funds" ? <Funds embedded /> : <SettleCheck />}
+    </div>
   );
 }

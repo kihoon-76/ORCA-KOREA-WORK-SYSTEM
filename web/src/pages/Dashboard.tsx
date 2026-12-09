@@ -92,7 +92,7 @@ export default function Dashboard() {
     for (const a of inbox) list.push({ tone: "red", icon: "approval", text: `결재할 차례: ${a.title}`, sub: a.requester_name, to: "/approvals", sortKey: -100 });
     for (const { r, s } of calc.dueSoon) {
       const d = daysTo(s.due_date);
-      list.push({ tone: d < 0 ? "red" : "amber", icon: "receipt_long", text: `정산 결제 ${d < 0 ? `${-d}일 지남` : d === 0 ? "오늘" : `D-${d}`} · ${s.buyer || r.lc_bank} · ${r.material_name}`, sub: `결제 예정 ${md(s.due_date)}`, to: "/settlements", sortKey: d });
+      list.push({ tone: d < 0 ? "red" : "amber", icon: "receipt_long", text: `정산 결제 ${d < 0 ? `${-d}일 지남` : d === 0 ? "오늘" : `D-${d}`} · ${s.buyer || r.lc_bank} · ${r.material_name}`, sub: `결제 예정 ${md(s.due_date)}`, to: "/settlements?tab=check", sortKey: d });
     }
     for (const l of stock.lots) {
       if (!l.free_until || (calc.lotRemain.get(l.id) || 0) <= 0.001) continue;
@@ -121,7 +121,7 @@ export default function Dashboard() {
       : { label: `${m}월 원료 확보`, value: "납품계획 미입력", unit: "", sub: "입력하면 부족분을 계산해요", tone: "amber", to: "/plan" },
     { label: "현재 재고", value: fmt(calc.stockMt), unit: "MT", sub: `공장투입 진행 ${fmt(calc.doingMt)} MT`, tone: "plain", to: "/stock" },
     { label: `${m}월 입항 예정`, value: fmt(arrivingMt), unit: "MT", sub: `${calc.etaMonth.length}건 · 이동 중 ${calc.transit.length}건`, tone: "plain", to: "/imports" },
-    { label: "처리 대기", value: `${waiting}`, unit: "건", sub: `결재 ${inbox.length} · 정산 결제 임박 ${calc.dueSoon.length}`, tone: waiting ? "amber" : "plain", to: inbox.length ? "/approvals" : "/settlements" },
+    { label: "처리 대기", value: `${waiting}`, unit: "건", sub: `결재 ${inbox.length} · 정산 결제 임박 ${calc.dueSoon.length}`, tone: waiting ? "amber" : "plain", to: inbox.length ? "/approvals" : "/settlements?tab=check" },
   ];
   const TONE: Record<string, string> = { red: "text-error", green: "text-success", amber: "text-amber-700", plain: "text-primary" };
   const shown = todos.slice(0, 6);

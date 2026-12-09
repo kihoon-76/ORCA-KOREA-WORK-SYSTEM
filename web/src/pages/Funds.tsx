@@ -35,7 +35,7 @@ function chipClass(r: Row) {
   return `${base} ${soft(r) ? "border-dashed border-2" : "border"} ${r.status === "done" ? "opacity-45 line-through" : ""}`;
 }
 
-export default function Funds() {
+export default function Funds({ embedded = false }: { embedded?: boolean }) {
   const { items, loading, reload } = useList<Row>("/funds");
   const today = ymd(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
@@ -97,8 +97,13 @@ export default function Funds() {
   const [y, m] = month.split("-").map(Number);
   return (
     <div className="space-y-5">
-      <PageHeader title="자금 일정" subtitle="오르카가 대행사·업체에 입금할 돈과, 대행사의 공급사 송금·LC 일정을 달력으로 봅니다"
-        action={<button className="btn-primary" onClick={() => setEv({ flow: "orca", currency: "KRW", confidence: "예정", status: "planned", start_date: today })}>+ 자금 일정 추가</button>} />
+      {(() => {
+        const add = <button className="btn-primary" onClick={() => setEv({ flow: "orca", currency: "KRW", confidence: "예정", status: "planned", start_date: today })}>+ 자금 일정 추가</button>;
+        const sub = "오르카가 대행사·업체에 입금할 돈과, 대행사의 공급사 송금·LC 일정을 달력으로 봅니다";
+        return embedded
+          ? <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-on-surface-variant">{sub}</p>{add}</div>
+          : <PageHeader title="자금 일정" subtitle={sub} action={add} />;
+      })()}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Kpi label={`${m}월 오르카 입금 예정`} value={kpi.krw ? money(kpi.krw, "KRW", true) : "-"} sub={`${kpi.cnt}건${kpi.usd ? ` · USD ${money(kpi.usd, "USD")}` : ""} (완료 제외)`} />
