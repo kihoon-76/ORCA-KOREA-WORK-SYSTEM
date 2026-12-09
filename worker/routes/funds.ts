@@ -9,7 +9,7 @@ import { authMiddleware } from "../middleware";
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use("*", authMiddleware);
 
-const COLS = ["partner", "item", "kind", "flow", "amount", "currency", "start_date", "end_date", "confidence", "status", "note", "import_id"];
+const COLS = ["payer", "payee", "partner", "item", "kind", "flow", "amount", "currency", "start_date", "end_date", "confidence", "status", "note", "import_id"];
 
 let ready = false;
 async function ensureTables(db: D1Database) {
@@ -25,6 +25,10 @@ async function ensureTables(db: D1Database) {
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS idx_fund_schedule_date ON fund_schedule(start_date)"),
   ]);
+  // 보내는 곳 → 받는 곳 (예: 오르카 → KP한석, KP한석 → Pawanputra)
+  for (const col of ["payer", "payee"]) {
+    try { await db.prepare(`ALTER TABLE fund_schedule ADD COLUMN ${col} TEXT`).run(); } catch { /* 이미 있음 */ }
+  }
   ready = true;
 }
 function clean(body: any) {
