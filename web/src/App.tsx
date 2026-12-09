@@ -26,17 +26,15 @@ import Drive from "./pages/Drive";
 import CalcSettings from "./pages/CalcSettings";
 // 지도 라이브러리(Leaflet)가 커서, 수입 지도 현황판을 열 때만 불러온다
 const Settlements = lazy(() => import("./pages/Settlements"));
-const Funds = lazy(() => import("./pages/Funds"));
 
 interface NavItem { to: string; label: string; icon: string; roles?: string[] }
 // 자주 쓰는 메뉴는 항상 위에, 나머지는 "더보기"에 접어둔다 (삭제가 아니라 펼치면 그대로 사용)
 const MAIN_NAV: NavItem[] = [
   { to: "/", label: "대시보드", icon: "dashboard" },
-  { to: "/plan", label: "입찰 · 납품계획", icon: "gavel" },
   { to: "/imports", label: "원료 수입현황", icon: "sailing" },
   { to: "/stock", label: "입출고 · 재고", icon: "inventory_2" },
   { to: "/settlements", label: "정산 관리", icon: "receipt_long" },
-  { to: "/funds", label: "자금 일정", icon: "payments" },
+  { to: "/plan", label: "입찰 · 납품계획", icon: "gavel" },
   { to: "/approvals", label: "전자결재", icon: "approval" },
   { to: "/reports", label: "보고서", icon: "summarize" },
   { to: "/drive", label: "파일함", icon: "folder_shared" },
@@ -64,6 +62,18 @@ const MORE_NAV: { group: string; items: NavItem[] }[] = [
   ]},
 ];
 const MORE_OPEN_KEY = "orca_nav_more_open";
+// 왼쪽 메뉴 순서: 사용자가 [순서 편집]으로 바꾼 순서를 이 브라우저에 저장
+const NAV_ORDER_KEY = "orca_nav_order";
+function loadNavOrder(): string[] | null {
+  try { const v = JSON.parse(localStorage.getItem(NAV_ORDER_KEY) || "null"); return Array.isArray(v) ? v : null; } catch { return null; }
+}
+function orderNav(items: NavItem[], order: string[] | null): NavItem[] {
+  if (!order) return items;
+  const byTo = new Map(items.map((i) => [i.to, i]));
+  const out = order.map((t) => byTo.get(t)).filter(Boolean) as NavItem[];
+  for (const i of items) if (!order.includes(i.to)) out.push(i);
+  return out;
+}
 
 function NavItemLink({ i, onClose, dot }: { i: NavItem; onClose: () => void; dot?: string }) {
   return (
@@ -91,6 +101,21 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
     try { return localStorage.getItem(MORE_OPEN_KEY) === "1"; } catch { return false; }
   });
   const showMore = moreOpen || inMore; // 더보기 안의 메뉴를 보고 있으면 자동으로 펼쳐 둔다
+  const [order, setOrder] = useState<string[] | null>(loadNavOrder);
+  const [editing, setEditing] = useState(false);
+  const mainNav = orderNav(MAIN_NAV, order);
+  function saveOrder(next: string[] | null) {
+    setOrder(next);
+    try { next ? localStorage.setItem(NAV_ORDER_KEY, JSON.stringify(next)) : localStorage.removeItem(NAV_ORDER_KEY); } catch { /* 무시 */ }
+  }
+  function move(idx: number, d: number) {
+    const arr = mainNav.map((i) => i.to);
+    const j = idx + d;
+    if (j < 0 || j >= arr.length) return;
+    [arr[idx], arr[j]] = [arr[j], arr[idx]];
+    saveOrder(arr);
+  }
+  function resetOrder() { saveOrder(null); }
   function toggleMore() {
     const next = !showMore;
     setMoreOpen(next);
@@ -107,7 +132,23 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </div>
         <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-2 scrollbar-hide">
           <div>
-            {MAIN_NAV.map((i) => <NavItemLink key={i.to} i={i} onClose={onClose} dot={navDots[i.to]} />)}
+            {editing ? mainNav.map((i, idx) => (
+              <div key={i.to} className="flex items-center gap-3 px-4 py-2 text-on-surface-variant">
+                <Icon name={i.icon} size={20} />
+                <span className="mono-label flex-1 truncate">{i.label}</span>
+                <button type="button" disabled={idx === 0} onClick={() => move(idx, -1)} title="위로"
+                  className="flex h-7 w-7 items-center justify-center rounded hover:bg-surface-container-highest disabled:opacity-25"><Icon name="arrow_upward" size={18} /></button>
+                <button type="button" disabled={idx === mainNav.length - 1} onClick={() => move(idx, 1)} title="아래로"
+                  className="flex h-7 w-7 items-center justify-center rounded hover:bg-surface-container-highest disabled:opacity-25"><Icon name="arrow_downward" size={18} /></button>
+              </div>
+            )) : mainNav.map((i) => <NavItemLink key={i.to} i={i} onClose={onClose} dot={navDots[i.to]} />)}
+            <div className="flex items-center gap-2 px-4 pt-1">
+              <button type="button" onClick={() => setEditing(!editing)}
+                className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-highest">
+                <Icon name={editing ? "check" : "swap_vert"} size={15} />{editing ? "순서 편집 완료" : "순서 편집"}
+              </button>
+              {editing && <button type="button" onClick={resetOrder} className="rounded px-1.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-highest">기본 순서로</button>}
+            </div>
           </div>
           <div className="border-t border-outline-variant pt-2">
             <button type="button" onClick={toggleMore}
@@ -229,7 +270,7 @@ export default function App() {
         <Route path="/plan" element={<Plan />} />
         <Route path="/flow" element={<Flow />} />
         <Route path="/settlements" element={<Suspense fallback={<Spinner />}><Settlements /></Suspense>} />
-        <Route path="/funds" element={<Suspense fallback={<Spinner />}><Funds /></Suspense>} />
+        <Route path="/funds" element={<Navigate to="/settlements" replace />} />
         <Route path="/exports" element={<Exports />} />
         <Route path="/inventory" element={<Inventory />} />
         <Route path="/stock" element={<Stock />} />
