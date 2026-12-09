@@ -19,10 +19,10 @@ export function Spinner() {
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="headline text-3xl font-bold tracking-tight text-primary">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-on-surface-variant">{subtitle}</p>}
+        <h1 className="headline text-[22px] font-bold text-on-surface">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-[13px] text-on-surface-variant">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -32,10 +32,10 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 export function Modal({ open, onClose, title, children, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; wide?: boolean | "xl" }) {
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-primary/40 p-4 sm:p-8 backdrop-blur-sm" onClick={onClose}>
-      <div className={`card w-full ${wide === "xl" ? "max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg"} my-8 rounded-xl shadow-xl`} onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4 sm:p-8" onClick={onClose}>
+      <div className={`card w-full ${wide === "xl" ? "max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg"} my-8 rounded-xl shadow-2xl`} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-outline-variant px-5 py-4">
-          <h2 className="headline font-bold text-primary">{title}</h2>
+          <h2 className="headline text-[16px] font-bold text-on-surface">{title}</h2>
           <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container">
             <Icon name="close" />
           </button>
