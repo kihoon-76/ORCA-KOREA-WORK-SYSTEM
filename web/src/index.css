@@ -5,10 +5,14 @@
 @layer base {
   body {
     @apply bg-background text-on-background antialiased;
-    font-family: "Inter", "Noto Sans KR", system-ui, sans-serif;
+    font-family: "Pretendard Variable", Pretendard, -apple-system, system-ui, "Noto Sans KR", sans-serif;
+    font-size: 14px;
+    letter-spacing: -0.005em;
+    font-feature-settings: "tnum";
   }
   h1, h2, h3, .headline {
-    font-family: "Hanken Grotesk", "Noto Sans KR", sans-serif;
+    font-family: "Pretendard Variable", Pretendard, system-ui, sans-serif;
+    letter-spacing: -0.015em;
   }
 }
 
@@ -32,35 +36,35 @@
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
 /* 본문 오른쪽 스크롤바 — 항상 보이게, 화면 톤에 맞춘 얇은 막대 */
-.main-scroll { scrollbar-gutter: stable; scrollbar-width: auto; scrollbar-color: #a8b3cf #eef0f7; }
+.main-scroll { scrollbar-gutter: stable; scrollbar-width: auto; scrollbar-color: #c5cad3 transparent; }
 .main-scroll::-webkit-scrollbar { width: 12px; }
-.main-scroll::-webkit-scrollbar-track { background: #eef0f7; }
-.main-scroll::-webkit-scrollbar-thumb { background: #a8b3cf; border-radius: 8px; border: 3px solid #eef0f7; }
-.main-scroll::-webkit-scrollbar-thumb:hover { background: #7f8bb0; }
+.main-scroll::-webkit-scrollbar-track { background: transparent; }
+.main-scroll::-webkit-scrollbar-thumb { background: #c5cad3; border-radius: 8px; border: 3px solid #f5f6f8; }
+.main-scroll::-webkit-scrollbar-thumb:hover { background: #9aa1ad; }
 
 @layer components {
-  .mono-label { @apply font-mono text-[11px] uppercase tracking-wider; }
+  /* 예전 대문자·고정폭 라벨 → 깔끔한 일반 라벨로 통일 */
+  .mono-label { @apply text-[13px] font-medium; }
 
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed;
-    font-family: "Hanken Grotesk", sans-serif;
+    @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-3.5 text-[13px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-40;
   }
-  .btn-primary { @apply btn bg-primary text-on-primary hover:bg-primary-container; }
-  .btn-secondary { @apply btn bg-surface-container-low text-primary border border-outline-variant hover:bg-surface-container; }
-  .btn-danger { @apply btn border border-error text-error hover:bg-error-container; }
-  .btn-tonal { @apply btn bg-secondary-container text-on-secondary-container hover:opacity-90; }
+  .btn-primary { @apply btn bg-primary text-white shadow-sm hover:bg-primary-container; }
+  .btn-secondary { @apply btn border border-outline-variant bg-white text-on-surface shadow-sm hover:bg-surface-container-low; }
+  .btn-danger { @apply btn border border-red-200 bg-white text-error hover:bg-red-50; }
+  .btn-tonal { @apply btn bg-secondary-container text-on-secondary-container hover:bg-secondary-fixed; }
 
   .input {
-    @apply w-full bg-surface-container-low border border-outline-variant px-3 py-2 text-sm text-on-surface focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/40;
+    @apply w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-[13px] text-on-surface placeholder:text-slate-400 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/15;
   }
-  select.input { @apply bg-surface-container-lowest; }
-  .label { @apply block mono-label text-on-surface-variant mb-1.5; }
+  select.input { @apply bg-white; }
+  .label { @apply mb-1 block text-[12px] font-medium text-on-surface-variant; }
 
-  .card { @apply bg-surface-container-lowest border border-outline-variant; }
-  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-tight; }
-  .th { @apply px-4 py-3 text-left mono-label text-on-surface-variant; }
-  .td { @apply px-4 py-3 text-sm text-on-surface; }
-  /* 컬럼이 많은 표(원료 수입/수출현황 등)에서 기본 배율에서도 여유 있게 보이도록 패딩을 줄인 버전 */
+  .card { @apply rounded-lg border border-outline-variant bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04)]; }
+  .badge { @apply inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-semibold; }
+  .th { @apply border-b border-outline-variant bg-surface-container-low px-3 py-2.5 text-left text-[12px] font-semibold text-on-surface-variant; }
+  .td { @apply px-3 py-2.5 text-[13px] text-on-surface; }
+  tbody tr { @apply border-b border-outline-variant/70; }
   .table-compact .th { @apply px-2.5 py-2.5; }
   .table-compact .td { @apply px-2.5 py-2; }
 }

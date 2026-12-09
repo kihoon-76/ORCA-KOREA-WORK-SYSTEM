@@ -24,6 +24,7 @@ import Chat from "./pages/Chat";
 import Meetings from "./pages/Meetings";
 import Drive from "./pages/Drive";
 import CalcSettings from "./pages/CalcSettings";
+import Partners from "./pages/Partners";
 // 지도 라이브러리(Leaflet)가 커서, 수입 지도 현황판을 열 때만 불러온다
 const Settlements = lazy(() => import("./pages/Settlements"));
 
@@ -54,6 +55,7 @@ const MORE_NAV: { group: string; items: NavItem[] }[] = [
     { to: "/exports", label: "원료 수출현황", icon: "local_shipping" },
     { to: "/inventory", label: "재고관리(이전)", icon: "inventory" },
     { to: "/materials", label: "원료 / 분석결과", icon: "science" },
+    { to: "/partners", label: "거래처 관리", icon: "domain" },
     { to: "/calc-settings", label: "기준정보 설정", icon: "tune" },
   ]},
   { group: "Admin", items: [
@@ -78,9 +80,9 @@ function orderNav(items: NavItem[], order: string[] | null): NavItem[] {
 function NavItemLink({ i, onClose, dot }: { i: NavItem; onClose: () => void; dot?: string }) {
   return (
     <NavLink to={i.to} end={i.to === "/"} onClick={onClose}
-      className={({ isActive }) => `flex items-center gap-4 px-4 py-2.5 transition-all duration-150 ${isActive ? "bg-secondary-container font-bold text-on-secondary-container" : "text-on-surface-variant hover:bg-surface-container-highest"}`}>
-      <Icon name={i.icon} size={22} />
-      <span className="mono-label">{i.label}</span>
+      className={({ isActive }) => `mx-2 flex items-center gap-3 rounded-md px-3 py-2 text-[14px] transition-colors ${isActive ? "bg-secondary-container font-semibold text-on-secondary-container" : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"}`}>
+      <Icon name={i.icon} size={20} />
+      <span>{i.label}</span>
       {dot != null && (dot
         ? <span className="ml-auto rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">{dot}</span>
         : <span className="ml-auto h-2 w-2 rounded-full bg-secondary" title="이번 주 작성 전" />)}
@@ -124,13 +126,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <>
       {open && <div className="fixed inset-0 z-40 bg-primary/30 md:hidden" onClick={onClose} />}
-      <aside className={`fixed left-0 top-0 z-50 flex h-screen w-[280px] flex-col border-r border-outline-variant bg-surface-container transition-transform md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className="px-6 pb-4 pt-6">
-          <NavLink to="/">
-            <img src="/orca-logo.png" alt="ORCA KOREA" className="w-full max-w-[200px]" />
+      <aside className={`fixed left-0 top-0 z-50 flex h-screen w-[240px] flex-col border-r border-outline-variant bg-white transition-transform md:translate-x-0 ${open ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className="flex h-14 items-center border-b border-outline-variant px-5">
+          <NavLink to="/" className="flex items-center gap-2">
+            <img src="/orca-logo.png" alt="ORCA KOREA" className="h-8 w-auto" />
+            <span className="text-[13px] font-semibold tracking-tight text-on-surface-variant">업무관리</span>
           </NavLink>
         </div>
-        <nav className="flex-1 space-y-4 overflow-y-auto px-2 py-2 scrollbar-hide">
+        <nav className="flex-1 space-y-3 overflow-y-auto py-3 scrollbar-hide">
           <div>
             {editing ? mainNav.map((i, idx) => (
               <div key={i.to} className="flex items-center gap-3 px-4 py-2 text-on-surface-variant">
@@ -142,7 +145,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                   className="flex h-7 w-7 items-center justify-center rounded hover:bg-surface-container-highest disabled:opacity-25"><Icon name="arrow_downward" size={18} /></button>
               </div>
             )) : mainNav.map((i) => <NavItemLink key={i.to} i={i} onClose={onClose} dot={navDots[i.to]} />)}
-            <div className="flex items-center gap-2 px-4 pt-1">
+            <div className="flex items-center gap-2 px-4 pt-1.5">
               <button type="button" onClick={() => setEditing(!editing)}
                 className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-on-surface-variant hover:bg-surface-container-highest">
                 <Icon name={editing ? "check" : "swap_vert"} size={15} />{editing ? "순서 편집 완료" : "순서 편집"}
@@ -152,9 +155,9 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
           </div>
           <div className="border-t border-outline-variant pt-2">
             <button type="button" onClick={toggleMore}
-              className="flex w-full items-center gap-4 px-4 py-2 text-on-surface-variant hover:bg-surface-container-highest">
-              <Icon name={showMore ? "expand_less" : "expand_more"} size={22} />
-              <span className="mono-label">{showMore ? "접기" : "더보기"}</span>
+              className="mx-2 flex w-[calc(100%-1rem)] items-center gap-3 rounded-md px-3 py-2 text-[13px] text-on-surface-variant hover:bg-surface-container">
+              <Icon name={showMore ? "expand_less" : "expand_more"} size={20} />
+              <span>{showMore ? "접기" : "더보기"}</span>
             </button>
             {showMore && (
               <div className="mt-2 space-y-4">
@@ -163,7 +166,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                   if (items.length === 0) return null;
                   return (
                     <div key={g.group}>
-                      <div className="px-4 pb-1 mono-label text-on-surface-variant opacity-60">{g.group}</div>
+                      <div className="px-5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">{g.group}</div>
                       {items.map((i) => <NavItemLink key={i.to} i={i} onClose={onClose} />)}
                     </div>
                   );
@@ -174,11 +177,11 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
         </nav>
         <div className="mt-auto border-t border-outline-variant p-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-fixed text-on-primary-fixed font-bold">
+            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-[13px] font-semibold text-white">
               {user!.name.charAt(0)}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-bold text-primary">{user!.name}</div>
+              <div className="truncate text-[13px] font-semibold text-on-surface">{user!.name}</div>
               <div className="truncate text-xs text-on-surface-variant">{ROLE_LABEL[user!.role] || user!.role} · {user!.department}</div>
             </div>
             <button onClick={logout} title="로그아웃" className="flex h-9 w-9 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-highest">
@@ -199,15 +202,15 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar open={navOpen} onClose={() => setNavOpen(false)} />
-      <div className="flex flex-1 flex-col overflow-hidden md:ml-[280px]">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-8">
+      <div className="flex flex-1 flex-col overflow-hidden md:ml-[240px]">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-outline-variant bg-white px-4 sm:px-6">
           <div className="flex items-center gap-3">
             <button className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-surface-container-low md:hidden" onClick={() => setNavOpen(true)}>
               <Icon name="menu" />
             </button>
             <div className="relative hidden sm:block">
-              <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" size={20} />
-              <input className="h-10 w-72 border-none bg-surface-container-low pl-10 pr-4 text-sm focus:ring-2 focus:ring-secondary" placeholder="검색어를 입력하세요..." />
+              <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+              <input className="h-9 w-72 rounded-md border border-outline-variant bg-surface-container-low pl-9 pr-3 text-[13px] focus:border-secondary focus:bg-white focus:outline-none focus:ring-2 focus:ring-secondary/15" placeholder="검색" />
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -230,12 +233,12 @@ function Layout({ children }: { children: React.ReactNode }) {
             )}
             <div className="mx-2 h-8 w-px bg-outline-variant" />
             <div className="text-right">
-              <p className="text-sm font-bold text-primary">{user!.name}</p>
+              <p className="text-[13px] font-semibold text-on-surface">{user!.name}</p>
               <p className="text-xs text-on-surface-variant">{ROLE_LABEL[user!.role] || user!.role}</p>
             </div>
           </div>
         </header>
-        <main className="main-scroll flex-1 overflow-y-auto p-4 sm:p-8">
+        <main className="main-scroll flex-1 overflow-y-auto p-4 sm:px-8 sm:py-6">
           <div className="mx-auto max-w-[1440px]">{children}</div>
         </main>
       </div>
@@ -276,6 +279,7 @@ export default function App() {
         <Route path="/stock" element={<Stock />} />
         <Route path="/materials" element={<Materials />} />
         <Route path="/calc-settings" element={<CalcSettings />} />
+        <Route path="/partners" element={<Partners />} />
         <Route path="/trips" element={<Trips />} />
         {user.role === "admin" && <Route path="/users" element={<Users />} />}
         <Route path="*" element={<Navigate to="/" replace />} />
