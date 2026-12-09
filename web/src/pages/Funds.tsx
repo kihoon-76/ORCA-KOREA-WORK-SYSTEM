@@ -278,7 +278,7 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 
 // 엑셀 필터처럼: 대행사 목록 체크박스 (전체 선택/해제)
 function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | null; onChange: (v: string[] | null) => void }) {
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [pos, setPos] = useState<{ x: number; y?: number; up?: number } | null>(null);
   const open = pos != null;
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -294,7 +294,9 @@ function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | 
   function toggleOpen() {
     if (open) return setPos(null);
     const r = btn.current!.getBoundingClientRect();
-    setPos({ x: Math.min(r.left, window.innerWidth - 210), y: r.bottom + 4 });
+    const x = Math.min(r.left, window.innerWidth - 210);
+    // 화면 아래쪽이면 위로 펼친다
+    setPos(window.innerHeight - r.bottom < 260 ? { x, up: window.innerHeight - r.top + 4 } : { x, y: r.bottom + 4 });
   }
   const cur = sel ?? all;
   const active = sel != null;
@@ -310,7 +312,7 @@ function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | 
         <Icon name="filter_alt" size={14} />{label}<Icon name="arrow_drop_down" size={16} />
       </button>
       {open && (
-        <div style={{ position: "fixed", left: pos!.x, top: pos!.y }} className="z-50 w-48 rounded-lg border border-outline-variant bg-white p-2 text-sm text-on-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <div style={{ position: "fixed", left: pos!.x, ...(pos!.up != null ? { bottom: pos!.up } : { top: pos!.y }) }} className="z-50 w-48 rounded-lg border border-outline-variant bg-white p-2 text-sm text-on-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
           <label className="flex cursor-pointer items-center gap-2 border-b border-outline-variant px-1 pb-1.5 font-semibold">
             <input type="checkbox" checked={!active} onChange={() => onChange(active ? null : [])} />(모두 선택)
           </label>
