@@ -1107,18 +1107,7 @@ export default function TradeModule({ config }: { config: Config }) {
                             <EditableCell type="number" value={r.unit_price} onCommit={(v) => commitField(r, "unit_price", v)} width={70} />
                           </div>
                           <div className="truncate px-1.5 text-xs text-slate-400">{r.total_price ? `총 ${r.currency} ${fmt(r.total_price)}` : ""}</div>
-                          <div className="flex items-center gap-1 px-1" onClick={(e) => e.stopPropagation()}>
-                            <select className="w-[52px] shrink-0 rounded border border-slate-200 bg-white px-0.5 py-0.5 text-[10px] text-slate-600"
-                              value={r.incoterms || ""} onChange={(e) => commitField(r, "incoterms", e.target.value)}>
-                              <option value="">조건</option>
-                              {INCOTERMS.map((v) => <option key={v} value={v}>{v}</option>)}
-                            </select>
-                            <select className="w-[48px] shrink-0 rounded border border-slate-200 bg-white px-0.5 py-0.5 text-[10px] text-slate-600"
-                              value={r.payment_type || ""} onChange={(e) => commitField(r, "payment_type", e.target.value)}>
-                              <option value="">결제</option>
-                              {PAYMENT_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
-                            </select>
-                          </div>
+                          {(r.incoterms || r.payment_type) && <div className="truncate px-1.5 text-[11px] text-slate-400">{[r.incoterms, r.payment_type].filter(Boolean).join(" · ")}</div>}
                         </td>
                         <td className="td overflow-hidden px-1"><CompactDateCell value={r.etd} onCommit={(v) => commitField(r, "etd", v)} showWeekday /></td>
                         <td className="td overflow-hidden px-1"><CompactDateCell value={r.eta} onCommit={(v) => commitField(r, "eta", v)} showWeekday /></td>
