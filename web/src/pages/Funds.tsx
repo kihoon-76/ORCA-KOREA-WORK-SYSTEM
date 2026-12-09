@@ -46,15 +46,21 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [showAgent, setShowAgent] = useState(true); // 달력: 대행사 송금·LC도 기본 표시
   const [listAgent, setListAgent] = useState(false); // 목록: 처음엔 오르카가 입금할 돈만
-  const [pSel, setPSel] = useState<string[] | null>(null); // 대행사 필터 (null = 전체)
+  const [pSel, setPSel] = useState<string[] | null>(null); // 달력 대행사 필터 (null = 전체)
+  const [lSel, setLSel] = useState<string[] | null>(null); // 목록 대행사 필터
   const [showDone, setShowDone] = useState(true);
   const [ev, setEv] = useState<Partial<Row> | null>(null);
 
-  const base = items.filter((r) => (showAgent || listAgent || r.flow === "orca") && (showDone || r.status !== "done"));
-  const partners = Array.from(new Set(base.map(pkey))).sort((a, b) => a.localeCompare(b, "ko"));
-  const visible = base.filter((r) => !pSel || pSel.includes(pkey(r)));
-  const pf = <PartnerFilter all={partners} sel={pSel} onChange={setPSel} />;
-  const listRows = visible.filter((r) => listAgent || r.flow === "orca");
+  const base = items.filter((r) => showDone || r.status !== "done");
+  const uniq = (rows: Row[]) => Array.from(new Set(rows.map(pkey))).sort((a, b) => a.localeCompare(b, "ko"));
+  // 달력
+  const calBase = base.filter((r) => showAgent || r.flow === "orca");
+  const visible = calBase.filter((r) => !pSel || pSel.includes(pkey(r)));
+  const pf = <PartnerFilter all={uniq(calBase)} sel={pSel} onChange={setPSel} />;
+  // 목록 (달력과 별도 필터)
+  const listBase = base.filter((r) => listAgent || r.flow === "orca");
+  const listRows = listBase.filter((r) => !lSel || lSel.includes(pkey(r)));
+  const lf = <PartnerFilter all={uniq(listBase)} sel={lSel} onChange={setLSel} />;
   const inMonth = listRows.filter((r) => r.start_date && r.start_date.slice(0, 7) === month);
   const undated = listRows.filter((r) => !r.start_date);
 
@@ -81,7 +87,7 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   }, [month]);
   const byDay = useMemo(() => {
     const m: Record<string, Row[]> = {};
-    for (const r of visible) if (r.start_date && (showAgent || r.flow === "orca")) (m[r.start_date] ||= []).push(r);
+    for (const r of visible) if (r.start_date) (m[r.start_date] ||= []).push(r);
     return m;
   }, [visible]);
 
@@ -174,9 +180,9 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
           <h3 className="font-bold text-primary">{m}월 목록 <span className="text-xs font-normal text-on-surface-variant">{listAgent ? "(오르카 입금 + 대행사 송금·LC)" : "(오르카가 입금할 돈)"}</span></h3>
           <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={listAgent} onChange={(e) => setListAgent(e.target.checked)} />목록에 대행사 송금·LC도 보기</label>
         </div>
-        <ListTable rows={inMonth} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
+        <ListTable rows={inMonth} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={lf} />
         <h3 className="mb-2 mt-5 font-bold text-primary">날짜 미정</h3>
-        <ListTable rows={undated} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
+        <ListTable rows={undated} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={lf} />
       </div>
 
       <Modal open={!!ev} onClose={() => setEv(null)} title={ev?.id ? "자금 일정 수정" : "자금 일정 추가"}>
@@ -272,14 +278,24 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
 
 // 엑셀 필터처럼: 대행사 목록 체크박스 (전체 선택/해제)
 function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | null; onChange: (v: string[] | null) => void }) {
-  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const open = pos != null;
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setPos(null); };
+    const close = () => setPos(null);
     document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => { document.removeEventListener("mousedown", h); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open]);
+  function toggleOpen() {
+    if (open) return setPos(null);
+    const r = btn.current!.getBoundingClientRect();
+    setPos({ x: Math.min(r.left, window.innerWidth - 210), y: r.bottom + 4 });
+  }
   const cur = sel ?? all;
   const active = sel != null;
   function toggle(p: string) {
@@ -289,12 +305,12 @@ function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | 
   const label = !active ? "대행사: 전체" : cur.length === 0 ? "대행사: 없음" : cur.length === 1 ? `대행사: ${cur[0]}` : `대행사: ${cur[0]} 외 ${cur.length - 1}`;
   return (
     <div ref={ref} className="relative inline-block text-left font-normal normal-case">
-      <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
-        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ${active ? "border-primary bg-primary text-white" : "border-outline-variant bg-white text-on-surface-variant hover:bg-surface-container-low"}`}>
+      <button ref={btn} type="button" onClick={(e) => { e.stopPropagation(); toggleOpen(); }}
+        className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-xs ${active ? "border-primary bg-primary text-white" : "border-outline-variant bg-white text-on-surface-variant hover:bg-surface-container-low"}`}>
         <Icon name="filter_alt" size={14} />{label}<Icon name="arrow_drop_down" size={16} />
       </button>
       {open && (
-        <div className="absolute left-0 z-30 mt-1 w-48 rounded-lg border border-outline-variant bg-white p-2 text-sm text-on-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
+        <div style={{ position: "fixed", left: pos!.x, top: pos!.y }} className="z-50 w-48 rounded-lg border border-outline-variant bg-white p-2 text-sm text-on-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
           <label className="flex cursor-pointer items-center gap-2 border-b border-outline-variant px-1 pb-1.5 font-semibold">
             <input type="checkbox" checked={!active} onChange={() => onChange(active ? null : [])} />(모두 선택)
           </label>
@@ -306,7 +322,7 @@ function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | 
             ))}
           </div>
           <div className="mt-1 flex justify-end border-t border-outline-variant pt-1.5">
-            <button type="button" className="rounded bg-primary px-3 py-1 text-xs text-white" onClick={() => setOpen(false)}>확인</button>
+            <button type="button" className="rounded bg-primary px-3 py-1 text-xs text-white" onClick={() => setPos(null)}>확인</button>
           </div>
         </div>
       )}
