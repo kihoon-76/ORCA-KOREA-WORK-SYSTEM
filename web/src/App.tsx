@@ -26,6 +26,7 @@ import Drive from "./pages/Drive";
 import CalcSettings from "./pages/CalcSettings";
 // 지도 라이브러리(Leaflet)가 커서, 수입 지도 현황판을 열 때만 불러온다
 const Settlements = lazy(() => import("./pages/Settlements"));
+const Funds = lazy(() => import("./pages/Funds"));
 
 interface NavItem { to: string; label: string; icon: string; roles?: string[] }
 // 자주 쓰는 메뉴는 항상 위에, 나머지는 "더보기"에 접어둔다 (삭제가 아니라 펼치면 그대로 사용)
@@ -35,6 +36,7 @@ const MAIN_NAV: NavItem[] = [
   { to: "/imports", label: "원료 수입현황", icon: "sailing" },
   { to: "/stock", label: "입출고 · 재고", icon: "inventory_2" },
   { to: "/settlements", label: "정산 관리", icon: "receipt_long" },
+  { to: "/funds", label: "자금 일정", icon: "payments" },
   { to: "/approvals", label: "전자결재", icon: "approval" },
   { to: "/reports", label: "보고서", icon: "summarize" },
   { to: "/drive", label: "파일함", icon: "folder_shared" },
@@ -227,6 +229,7 @@ export default function App() {
         <Route path="/plan" element={<Plan />} />
         <Route path="/flow" element={<Flow />} />
         <Route path="/settlements" element={<Suspense fallback={<Spinner />}><Settlements /></Suspense>} />
+        <Route path="/funds" element={<Suspense fallback={<Spinner />}><Funds /></Suspense>} />
         <Route path="/exports" element={<Exports />} />
         <Route path="/inventory" element={<Inventory />} />
         <Route path="/stock" element={<Stock />} />
