@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import { PageHeader, Spinner, Modal, Field, Icon, useList } from "../components/ui";
 
@@ -17,6 +17,7 @@ const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const md = (s?: string | null) => (s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : "");
+const pkey = (r: Row) => (r.partner || "").trim() || "(미지정)";
 const soft = (r: Row) => ["예상", "미정", "확인 필요"].includes(r.confidence || "");
 
 export function money(v?: number | null, cur?: string, compact = false) {
@@ -39,11 +40,15 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   const { items, loading, reload } = useList<Row>("/funds");
   const today = ymd(new Date());
   const [month, setMonth] = useState(today.slice(0, 7));
-  const [showAgent, setShowAgent] = useState(true);
+  const [showAgent, setShowAgent] = useState(false); // 처음엔 오르카가 입금할 돈만
+  const [pSel, setPSel] = useState<string[] | null>(null); // 대행사 필터 (null = 전체)
   const [showDone, setShowDone] = useState(true);
   const [ev, setEv] = useState<Partial<Row> | null>(null);
 
-  const visible = items.filter((r) => (showAgent || r.flow === "orca") && (showDone || r.status !== "done"));
+  const base = items.filter((r) => (showAgent || r.flow === "orca") && (showDone || r.status !== "done"));
+  const partners = Array.from(new Set(base.map(pkey))).sort((a, b) => a.localeCompare(b, "ko"));
+  const visible = base.filter((r) => !pSel || pSel.includes(pkey(r)));
+  const pf = <PartnerFilter all={partners} sel={pSel} onChange={setPSel} />;
   const inMonth = visible.filter((r) => r.start_date && r.start_date.slice(0, 7) === month);
   const undated = visible.filter((r) => !r.start_date);
 
@@ -119,7 +124,8 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
           <button className="btn-secondary px-2" onClick={() => shift(1)}><Icon name="chevron_right" /></button>
           <button className="text-xs text-secondary hover:underline" onClick={() => setMonth(today.slice(0, 7))}>오늘</button>
           <div className="flex-1" />
-          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showAgent} onChange={(e) => setShowAgent(e.target.checked)} />대행사 송금·LC(참고) 보기</label>
+          {pf}
+          <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showAgent} onChange={(e) => setShowAgent(e.target.checked)} />대행사 송금·LC(참고)도 보기</label>
           <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} />완료 건 보기</label>
         </div>
         <div className="mb-3 flex flex-wrap gap-3 text-[11px] text-on-surface-variant">
@@ -158,9 +164,9 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
 
       <div className="card p-4">
         <h3 className="mb-2 font-bold text-primary">{m}월 목록</h3>
-        <ListTable rows={inMonth} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} />
+        <ListTable rows={inMonth} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
         <h3 className="mb-2 mt-5 font-bold text-primary">날짜 미정</h3>
-        <ListTable rows={undated} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} />
+        <ListTable rows={undated} onOpen={(r) => setEv({ ...r })} onToggle={toggleDone} filter={pf} />
       </div>
 
       <Modal open={!!ev} onClose={() => setEv(null)} title={ev?.id ? "자금 일정 수정" : "자금 일정 추가"}>
@@ -209,13 +215,13 @@ export default function Funds({ embedded = false }: { embedded?: boolean }) {
   );
 }
 
-function ListTable({ rows, onOpen, onToggle }: { rows: Row[]; onOpen: (r: Row) => void; onToggle: (r: Row) => void }) {
+function ListTable({ rows, onOpen, onToggle, filter }: { rows: Row[]; onOpen: (r: Row) => void; onToggle: (r: Row) => void; filter: ReactNode }) {
   if (!rows.length) return <p className="py-3 text-sm text-on-surface-variant">없음</p>;
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[720px] text-sm">
         <thead><tr className="border-b border-outline-variant text-left text-xs text-on-surface-variant">
-          <th className="py-2">날짜</th><th>대행사</th><th>내용</th><th>종류</th><th className="text-right">금액</th><th>확정</th><th>메모</th><th className="text-center">완료</th>
+          <th className="py-2">날짜</th><th>{filter}</th><th>내용</th><th>종류</th><th className="text-right">금액</th><th>확정</th><th>메모</th><th className="text-center">완료</th>
         </tr></thead>
         <tbody>
           {rows.map((r) => (
@@ -244,6 +250,50 @@ function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: 
       <div className="text-xs text-on-surface-variant">{label}</div>
       <div className={`mt-0.5 text-xl font-bold ${tone === "red" ? "text-error" : tone === "amber" ? "text-amber-700" : "text-primary"}`}>{value}</div>
       {sub && <div className="text-[11px] text-on-surface-variant">{sub}</div>}
+    </div>
+  );
+}
+
+// 엑셀 필터처럼: 대행사 목록 체크박스 (전체 선택/해제)
+function PartnerFilter({ all, sel, onChange }: { all: string[]; sel: string[] | null; onChange: (v: string[] | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", h);
+    return () => document.removeEventListener("mousedown", h);
+  }, [open]);
+  const cur = sel ?? all;
+  const active = sel != null;
+  function toggle(p: string) {
+    const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
+    onChange(next.length === all.length && all.every((a) => next.includes(a)) ? null : next);
+  }
+  const label = !active ? "대행사: 전체" : cur.length === 0 ? "대행사: 없음" : cur.length === 1 ? `대행사: ${cur[0]}` : `대행사: ${cur[0]} 외 ${cur.length - 1}`;
+  return (
+    <div ref={ref} className="relative inline-block text-left font-normal normal-case">
+      <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs ${active ? "border-primary bg-primary text-white" : "border-outline-variant bg-white text-on-surface-variant hover:bg-surface-container-low"}`}>
+        <Icon name="filter_alt" size={14} />{label}<Icon name="arrow_drop_down" size={16} />
+      </button>
+      {open && (
+        <div className="absolute left-0 z-30 mt-1 w-48 rounded-lg border border-outline-variant bg-white p-2 text-sm text-on-surface shadow-lg" onClick={(e) => e.stopPropagation()}>
+          <label className="flex cursor-pointer items-center gap-2 border-b border-outline-variant px-1 pb-1.5 font-semibold">
+            <input type="checkbox" checked={!active} onChange={() => onChange(active ? null : [])} />(모두 선택)
+          </label>
+          <div className="max-h-60 overflow-y-auto pt-1">
+            {all.map((p) => (
+              <label key={p} className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-surface-container-low">
+                <input type="checkbox" checked={cur.includes(p)} onChange={() => toggle(p)} />{p}
+              </label>
+            ))}
+          </div>
+          <div className="mt-1 flex justify-end border-t border-outline-variant pt-1.5">
+            <button type="button" className="rounded bg-primary px-3 py-1 text-xs text-white" onClick={() => setOpen(false)}>확인</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
