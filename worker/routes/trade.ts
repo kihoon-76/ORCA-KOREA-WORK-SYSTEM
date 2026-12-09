@@ -5,9 +5,21 @@ import { pick, insertRow, updateRow, deleteRow } from "../crud";
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use("*", authMiddleware);
+app.use("*", async (c, next) => { await ensureExtra(c.env.DB); await next(); });
 
-const IMPORT_COLS = ["ref_no","contract_date","material_id","material_name","supplier","lc_bank","lc_no","bl_no","quantity","unit","unit_price","total_price","currency","incoterms","payment_type","vessel","etd","eta","status","note"];
-const EXPORT_COLS = ["ref_no","contract_date","material_id","material_name","buyer","lc_bank","lc_no","bl_no","quantity","unit","unit_price","total_price","currency","incoterms","payment_type","vessel","etd","eta","status","note"];
+// 계약·L/C·선적·통관 정보를 메모가 아니라 정해진 칸으로 관리하기 위한 추가 칸
+const EXTRA_COLS = ["contract_no", "lc_open_date", "lc_latest_shipment", "lc_expiry", "pol", "pod", "customs_no", "customs_date"];
+let extraReady = false;
+async function ensureExtra(db: D1Database) {
+  if (extraReady) return;
+  for (const t of ["imports", "exports"]) for (const col of EXTRA_COLS) {
+    try { await db.prepare(`ALTER TABLE ${t} ADD COLUMN ${col} TEXT`).run(); } catch { /* 이미 있음 */ }
+  }
+  extraReady = true;
+}
+
+const IMPORT_COLS = ["ref_no","contract_date","material_id","material_name","supplier","lc_bank","lc_no","bl_no","quantity","unit","unit_price","total_price","currency","incoterms","payment_type","vessel","etd","eta","status","note", ...EXTRA_COLS];
+const EXPORT_COLS = ["ref_no","contract_date","material_id","material_name","buyer","lc_bank","lc_no","bl_no","quantity","unit","unit_price","total_price","currency","incoterms","payment_type","vessel","etd","eta","status","note", ...EXTRA_COLS];
 
 function withTotal(data: Record<string, any>) {
   if (data.total_price == null && data.quantity != null && data.unit_price != null) {
