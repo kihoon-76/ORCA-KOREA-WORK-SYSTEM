@@ -3,6 +3,7 @@ import { api } from "../api";
 import { useAuth, ROLE_LABEL } from "../auth";
 import { PageHeader, Spinner, Empty, Modal, Field, Badge, FileManager } from "../components/ui";
 import { mondayOf, weekLabel } from "../week";
+import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData } from "../components/ReportDoc";
 
 export default function WeeklyReports() {
   const { user } = useAuth();
@@ -24,42 +25,29 @@ export default function WeeklyReports() {
   return (
     <div>
       <PageHeader
-        title="주간결산 보고"
-        subtitle={isReporter ? "매주 진행사항·완료사항을 작성하여 대표이사에게 결재 상신합니다 (마감: 금요일 17:00)" : "담당자별 주간결산 보고 검토 및 결재"}
+        title="주간보고"
+        subtitle={isReporter ? "매주 진행사항·완료사항을 작성해 대표이사에게 상신 (마감: 금요일 17:00) · 행을 클릭하면 PDF로 미리봅니다" : "담당자별 주간 업무 보고 검토 및 결재 · 행을 클릭하면 PDF로 미리봅니다"}
         action={isReporter && !myThisWeek ? <button className="btn-primary" onClick={() => setEdit({ id: "new", weekStart: thisWeek })}>+ 이번 주 주간결산 작성</button> : undefined}
       />
 
       {loading ? <Spinner /> : items.length === 0 ? (
         <Empty text={isReporter ? "작성한 주간결산 보고가 없습니다" : "상신된 주간결산 보고가 없습니다"} icon="event_note" />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[640px]">
-            <thead><tr className="bg-slate-50">
-              <th className="th">주차</th>
-              {!isReporter && <th className="th">담당자</th>}
-              <th className="th">진행/완료 요약</th>
-              <th className="th">상태</th>
-              <th className="th"></th>
-            </tr></thead>
-            <tbody>
-              {items.map((w) => {
-                const editable = w.user_id === user!.id && (w.status === "draft" || w.status === "rejected");
-                return (
-                  <tr key={w.id}>
-                    <td className="td font-medium">{w.week_label || weekLabel(w.week_start)}</td>
-                    {!isReporter && <td className="td">{w.user_name}<span className="ml-1 text-xs text-slate-400">{w.user_department || ""}</span></td>}
-                    <td className="td max-w-[280px] truncate text-slate-500">{w.completed || w.progress || "-"}</td>
-                    <td className="td"><Badge value={w.status} /></td>
-                    <td className="td text-right space-x-2">
-                      {editable && <button className="text-xs text-brand-600 hover:underline" onClick={() => setEdit({ id: w.id, weekStart: w.week_start })}>수정/상신</button>}
-                      <button className="text-xs text-brand-600 hover:underline" onClick={() => setDetailId(w.id)}>열기</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ReportTable partyLabel="주차" rows={items.map((w): ReportRow => {
+          const editable = w.user_id === user!.id && (w.status === "draft" || w.status === "rejected");
+          return {
+            key: w.id,
+            docNo: docNo("weekly", w.week_start, w.id),
+            date: (w.submitted_at || w.updated_at || w.created_at || w.week_start || "").slice(0, 10),
+            title: `주간 업무 보고 — ${w.user_name || ""}`,
+            party: w.week_label || weekLabel(w.week_start),
+            author: w.user_name,
+            summary: (w.completed || w.progress || "").split("\n")[0],
+            status: <Badge value={w.status} />,
+            onOpen: () => setDetailId(w.id),
+            extra: editable ? <button className="text-xs text-brand-600 hover:underline" onClick={() => setEdit({ id: w.id, weekStart: w.week_start })}>수정/상신</button> : null,
+          };
+        })} />
       )}
 
       {edit !== null && (
@@ -163,62 +151,50 @@ function DetailModal({ id, role, userId, onClose }: { id: number; role: string; 
     finally { setBusy(false); }
   }
 
-  if (!data) return <Modal open onClose={onClose} title="주간결산 보고"><Spinner /></Modal>;
+  if (!data) return <Modal open onClose={onClose} title="주간 업무 보고"><Spinner /></Modal>;
   const w = data.item;
   const ap = data.approval;
   const currentStep = data.steps.find((s: any) => s.step_order === ap?.current_step);
   const canAct = ap && ap.status === "pending" && currentStep && currentStep.approver_role === role;
+  const dn = docNo("weekly", w.week_start, w.id);
+
+  const doc: ReportDocData = {
+    kind: "weekly",
+    title: `주간 업무 보고 (${w.week_label || weekLabel(w.week_start)})`,
+    docNo: dn,
+    writtenDate: (w.submitted_at || w.updated_at || w.created_at || w.week_start || "").slice(0, 10),
+    author: w.user_name,
+    department: w.user_department || "",
+    meta: [["보고 주차", w.week_label || weekLabel(w.week_start)], ["진행 상태", ({ draft: "작성중", pending: "결재중", submitted: "상신완료", approved: "승인", rejected: "반려" } as any)[w.status] || w.status]],
+    sections: [
+      { title: "진행사항", body: w.progress || "-" },
+      { title: "완료사항", body: w.completed || "-" },
+      ...(data.steps || []).filter((s: any) => s.comment).map((s: any) => ({ title: `결재 의견 (${ROLE_LABEL[s.approver_role] || s.approver_role})`, body: s.comment })),
+    ],
+    sign: [
+      { role: "작성", name: w.user_name, date: (w.updated_at || "").slice(0, 10) },
+      ...((data.steps || []).map((s: any) => ({ role: ROLE_LABEL[s.approver_role] || s.approver_role, name: s.status === "approved" ? s.approver_name : (s.status === "rejected" ? `${s.approver_name || ""}` : ""), status: s.status, date: s.acted_at || "" }))),
+    ],
+  };
 
   return (
-    <Modal open onClose={onClose} title={`주간결산 — ${w.user_name}`} wide>
-      <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <Badge value={w.status} />
-          <span className="text-sm text-slate-500">{w.week_label || w.week_start} · {w.user_name} {w.user_department ? `(${w.user_department})` : ""}</span>
-        </div>
-
-        <div>
-          <div className="mb-1 text-sm font-semibold text-slate-600">진행사항</div>
-          <div className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{w.progress || "-"}</div>
-        </div>
-        <div>
-          <div className="mb-1 text-sm font-semibold text-slate-600">완료사항</div>
-          <div className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{w.completed || "-"}</div>
-        </div>
-
-        <FileManager entityType="weekly_report" entityId={w.id} category="weekly" label="첨부파일" />
-
-        {ap && (
-          <div>
-            <div className="mb-2 text-sm font-semibold text-slate-600">결재선</div>
-            <ol className="space-y-2">
-              {data.steps.map((s: any) => (
-                <li key={s.id} className="flex items-center gap-3 rounded-lg border border-slate-200 px-3 py-2">
-                  <span className="w-20 text-sm font-medium text-slate-700">{ROLE_LABEL[s.approver_role] || s.approver_role}</span>
-                  <Badge value={s.status} />
-                  {s.approver_name && <span className="text-xs text-slate-500">{s.approver_name}</span>}
-                  {s.acted_at && <span className="text-xs text-slate-400">{s.acted_at}</span>}
-                  {s.comment && <span className="text-xs text-slate-600">– 의견: {s.comment}</span>}
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-
-        {canAct && (
-          <div className="border-t border-slate-200 pt-3 space-y-2">
-            <Field label="대표 의견"><textarea className="input" rows={2} placeholder="결재 의견을 입력하세요 (선택)" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
-            <div className="flex justify-end gap-2">
-              <button className="btn-danger" onClick={() => act("reject")} disabled={busy}>반려</button>
-              <button className="btn-primary" onClick={() => act("approve")} disabled={busy}>승인</button>
+    <ReportViewer open onClose={onClose} title={`${dn} · ${w.user_name} 주간 업무 보고`} doc={doc}
+      below={
+        <div className="space-y-4">
+          <FileManager entityType="weekly_report" entityId={w.id} category="weekly" label="첨부파일" />
+          {canAct && (
+            <div className="space-y-2 border-t border-slate-200 pt-3">
+              <Field label="대표 의견"><textarea className="input" rows={2} placeholder="결재 의견을 입력하세요 (선택)" value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
+              <div className="flex justify-end gap-2">
+                <button className="btn-danger" onClick={() => act("reject")} disabled={busy}>반려</button>
+                <button className="btn-primary" onClick={() => act("approve")} disabled={busy}>승인</button>
+              </div>
             </div>
-          </div>
-        )}
-
-        {w.user_id === userId && w.status === "rejected" && (
-          <p className="rounded-md bg-error-container px-3 py-2 text-sm text-on-error-container">반려되었습니다. 목록에서 [수정/상신]으로 다시 상신해 주세요.</p>
-        )}
-      </div>
-    </Modal>
+          )}
+          {w.user_id === userId && w.status === "rejected" && (
+            <p className="rounded-md bg-error-container px-3 py-2 text-sm text-on-error-container">반려되었습니다. 목록에서 [수정/상신]으로 다시 상신해 주세요.</p>
+          )}
+        </div>
+      } />
   );
 }
