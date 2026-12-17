@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { PageHeader, Spinner, Empty, Badge } from "../components/ui";
+import { PageHeader, Spinner, Empty, Badge, Icon } from "../components/ui";
+import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData } from "../components/ReportDoc";
+import { ROLE_LABEL } from "../auth";
 import { ApprovalCreateModal, ApprovalDetailModal } from "./Approvals";
 import { parseTripReportContent, tripPeriod } from "../tripReport";
 
@@ -14,6 +16,7 @@ export default function TripReports() {
   const [creating, setCreating] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [viewId, setViewId] = useState<number | null>(null);
 
   function load() {
     setLoading(true);
@@ -25,8 +28,8 @@ export default function TripReports() {
 
   return (
     <div>
-      <PageHeader title="출장결과보고" subtitle="누구나 기안 → 대표이사 최종결재 · 재무차장 자동 열람 (참조 지정 가능)"
-        action={<button className="btn-primary" onClick={() => setCreating(true)}>+ 출장결과보고 기안</button>} />
+      <PageHeader title="출장보고" subtitle="누구나 기안 → 대표이사 최종결재 · 재무차장 자동 열람 · 행을 클릭하면 PDF로 미리봅니다"
+        action={<button className="btn-primary" onClick={() => setCreating(true)}>+ 출장보고 기안</button>} />
 
       <div className="mb-4 flex w-fit gap-1 rounded-lg bg-slate-200 p-1 text-sm">
         {[["all", "전체"], ["mine", "내 기안"]].map(([k, l]) => (
@@ -38,34 +41,21 @@ export default function TripReports() {
       {loading ? <Spinner /> : items.length === 0 ? (
         <Empty text={tab === "mine" ? "기안한 출장결과보고가 없습니다" : "열람 가능한 출장결과보고가 없습니다"} icon="flight_takeoff" />
       ) : (
-        <div className="card overflow-x-auto">
-          <table className="w-full min-w-[820px]">
-            <thead><tr className="bg-slate-50">
-              <th className="th">제목</th><th className="th">기안자</th><th className="th">출장지</th>
-              <th className="th">출장기간</th><th className="th">출장비용</th><th className="th">기안일</th>
-              <th className="th">상태</th><th className="th"></th>
-            </tr></thead>
-            <tbody>
-              {items.map((t) => {
-                const p = parseTripReportContent(t.content || "");
-                return (
-                  <tr key={t.id}>
-                    <td className="td font-medium">{t.title}</td>
-                    <td className="td">{t.requester_name}</td>
-                    <td className="td">{p.destination || "-"}</td>
-                    <td className="td font-mono text-xs">{tripPeriod(p) || "-"}</td>
-                    <td className="td">{t.amount != null ? `${t.currency} ${Number(t.amount).toLocaleString()}` : "-"}</td>
-                    <td className="td font-mono text-xs">{(t.created_at || "").slice(0, 10)}</td>
-                    <td className="td"><Badge value={t.status} /></td>
-                    <td className="td text-right">
-                      <button className="text-xs text-brand-600 hover:underline" onClick={() => setDetailId(t.id)}>열기</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ReportTable partyLabel="출장지 · 기간" rows={items.map((t): ReportRow => {
+          const p = parseTripReportContent(t.content || "");
+          return {
+            key: t.id,
+            docNo: docNo("trip", t.created_at, t.id),
+            date: (t.created_at || "").slice(0, 10),
+            title: t.title,
+            party: [p.destination, tripPeriod(p)].filter(Boolean).join(" · "),
+            author: t.requester_name,
+            summary: (p.results || p.purpose || "").split("\n")[0],
+            status: <Badge value={t.status} />,
+            onOpen: () => setViewId(t.id),
+            extra: <button className="text-xs text-brand-600 hover:underline" onClick={() => setDetailId(t.id)}>결재</button>,
+          };
+        })} />
       )}
 
       {(creating || editItem) && (
@@ -73,11 +63,54 @@ export default function TripReports() {
           onClose={() => { setCreating(false); setEditItem(null); }}
           onSaved={() => { setCreating(false); setEditItem(null); load(); }} />
       )}
+      {viewId !== null && (
+        <TripViewer id={viewId} onClose={() => setViewId(null)} onApproval={() => { setDetailId(viewId); setViewId(null); }} />
+      )}
       {detailId !== null && (
         <ApprovalDetailModal id={detailId} role={user!.role} meId={user!.id}
           onClose={() => { setDetailId(null); load(); }}
           onEdit={(item) => { setDetailId(null); setEditItem({ ...item, viewer_ids: item.viewer_ids || [] }); }} />
       )}
     </div>
+  );
+}
+
+function TripViewer({ id, onClose, onApproval }: { id: number; onClose: () => void; onApproval: () => void }) {
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { api.get(`/approvals/${id}`).then(setData).catch((e: any) => setErr(e.message || "열람할 수 없습니다")); }, [id]);
+  if (err) return <ReportViewer open onClose={onClose} title="열람 불가" below={<p className="text-sm text-amber-700">🔒 {err}</p>} />;
+  if (!data) return <ReportViewer open onClose={onClose} title="출장 결과 보고" below={<Spinner />} />;
+  const t = data.item || data.approval || data;
+  const p = parseTripReportContent(t.content || "");
+  const dn = docNo("trip", t.created_at, t.id);
+  const steps: any[] = data.steps || [];
+  const doc: ReportDocData = {
+    kind: "trip",
+    title: t.title,
+    docNo: dn,
+    writtenDate: (t.created_at || "").slice(0, 10),
+    author: t.requester_name || "",
+    department: t.requester_department || "",
+    meta: [
+      ["출장지", p.destination || ""], ["출장 기간", tripPeriod(p)],
+      ["방문처 / 면담자", p.counterpart || ""], ["동행자", p.companions || ""],
+      ["출장 비용", t.amount != null ? `${t.currency || "KRW"} ${Number(t.amount).toLocaleString()}` : ""],
+    ],
+    summary: p.results || "",
+    sections: [
+      { title: "출장 목적", body: p.purpose },
+      { title: "주요 활동 및 협의 내용", body: p.activities },
+      { title: "후속 조치사항", body: p.followup },
+      ...steps.filter((s) => s.comment).map((s) => ({ title: `결재 의견 (${ROLE_LABEL[s.approver_role] || s.approver_role})`, body: s.comment })),
+    ],
+    sign: [
+      { role: "기안", name: t.requester_name, date: (t.created_at || "").slice(0, 10) },
+      ...steps.map((s) => ({ role: ROLE_LABEL[s.approver_role] || s.approver_role, name: s.status === "approved" || s.status === "rejected" ? s.approver_name : "", status: s.status, date: s.acted_at || "" })),
+    ],
+  };
+  return (
+    <ReportViewer open onClose={onClose} title={`${dn} · ${t.title}`} doc={doc}
+      actions={<button className="btn-secondary" onClick={onApproval}><Icon name="approval" size={18} /> 결재·첨부</button>} />
   );
 }
