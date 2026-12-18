@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { getToken } from "../api";
+import { api, getToken } from "../api";
 import { Icon, Spinner } from "./ui";
 
 // ─────────────────────────────────────────────────────────────
@@ -123,6 +123,26 @@ export function printReportDoc(el: HTMLElement | null, fileTitle: string) {
   setTimeout(() => { try { w.focus(); w.print(); } catch { /* 무시 */ } }, 800);
 }
 
+// 첨부파일 중 가장 최근 PDF 1개의 id (없으면 null). 주간·출장보고 미리보기에 쓴다.
+// undefined = 아직 조회 중
+export function useLatestPdf(entityType: string, entityId: number | null | undefined): number | null | undefined {
+  const [fid, setFid] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (!entityId) { setFid(null); return; }
+    let stop = false;
+    setFid(undefined);
+    api.get(`/files/list?entity_type=${entityType}&entity_id=${entityId}`)
+      .then((r) => {
+        const pdfs = (r.items || []).filter((f: any) => /\.pdf$/i.test(f.file_name || "") || /pdf/.test(f.content_type || f.mime_type || ""));
+        pdfs.sort((a: any, b: any) => (b.created_at || "").localeCompare(a.created_at || "") || b.id - a.id);
+        if (!stop) setFid(pdfs[0]?.id ?? null);
+      })
+      .catch(() => { if (!stop) setFid(null); });
+    return () => { stop = true; };
+  }, [entityType, entityId]);
+  return fid;
+}
+
 // ─────────────────────────────────────────────────────────────
 // 보고서 뷰어: 양식 문서 또는 첨부 PDF를 큰 창에서 미리보기
 // ─────────────────────────────────────────────────────────────
@@ -136,6 +156,10 @@ export function ReportViewer({ open, onClose, title, doc, pdfFileId, actions, be
   const docRef = useRef<HTMLDivElement>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfErr, setPdfErr] = useState("");
+  // PDF와 양식이 둘 다 있으면 기본은 첨부 PDF(실제 보고서), 버튼으로 양식 보기 전환
+  const [showDoc, setShowDoc] = useState(false);
+  useEffect(() => { setShowDoc(false); }, [pdfFileId]);
+  const showPdf = !!pdfFileId && !showDoc;
 
   useEffect(() => {
     if (!open || !pdfFileId) return;
@@ -170,16 +194,21 @@ export function ReportViewer({ open, onClose, title, doc, pdfFileId, actions, be
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {actions}
-          {doc && <button className="btn-secondary" onClick={() => printReportDoc(docRef.current, title)}><Icon name="print" size={18} /> PDF 저장</button>}
-          {pdfUrl && <a className="btn-secondary" href={pdfUrl} target="_blank" rel="noreferrer"><Icon name="open_in_new" size={18} /> 새 창</a>}
+          {pdfFileId && doc && (
+            <button className="btn-secondary" onClick={() => setShowDoc(!showDoc)}>
+              <Icon name={showDoc ? "picture_as_pdf" : "article"} size={18} /> {showDoc ? "첨부 PDF 보기" : "입력 내용 보기"}
+            </button>
+          )}
+          {doc && !showPdf && <button className="btn-secondary" onClick={() => printReportDoc(docRef.current, title)}><Icon name="print" size={18} /> PDF 저장</button>}
+          {pdfUrl && showPdf && <a className="btn-secondary" href={pdfUrl} target="_blank" rel="noreferrer"><Icon name="open_in_new" size={18} /> 새 창</a>}
           <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container"><Icon name="close" /></button>
         </div>
       </div>
       <div className="flex-1 overflow-auto p-6" onClick={(e) => e.stopPropagation()}>
-        {pdfFileId ? (
+        {showPdf ? (
           pdfErr ? <p className="mx-auto max-w-lg rounded-lg bg-white p-6 text-center text-sm text-red-600">{pdfErr}</p>
             : !pdfUrl ? <div className="mx-auto max-w-lg rounded-lg bg-white"><Spinner /></div>
-              : <iframe title={title} src={pdfUrl} className="mx-auto block h-[calc(100vh-150px)] w-full max-w-[980px] rounded bg-white shadow-xl" />
+              : <iframe title={title} src={`${pdfUrl}#view=FitH&zoom=page-width`} className="mx-auto block h-[calc(100vh-150px)] w-full max-w-[1100px] rounded bg-white shadow-xl" />
         ) : doc ? (
           <div className="mx-auto w-fit shadow-xl" ref={docRef}><ReportDoc data={doc} /></div>
         ) : null}
