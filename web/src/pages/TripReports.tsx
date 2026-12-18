@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { PageHeader, Spinner, Empty, Badge, Icon } from "../components/ui";
-import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData } from "../components/ReportDoc";
+import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData, useLatestPdf } from "../components/ReportDoc";
 import { ROLE_LABEL } from "../auth";
 import { ApprovalCreateModal, ApprovalDetailModal } from "./Approvals";
 import { parseTripReportContent, tripPeriod } from "../tripReport";
@@ -78,9 +78,10 @@ export default function TripReports() {
 function TripViewer({ id, onClose, onApproval }: { id: number; onClose: () => void; onApproval: () => void }) {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState("");
+  const pdfId = useLatestPdf("approval", id);
   useEffect(() => { api.get(`/approvals/${id}`).then(setData).catch((e: any) => setErr(e.message || "열람할 수 없습니다")); }, [id]);
   if (err) return <ReportViewer open onClose={onClose} title="열람 불가" below={<p className="text-sm text-amber-700">🔒 {err}</p>} />;
-  if (!data) return <ReportViewer open onClose={onClose} title="출장 결과 보고" below={<Spinner />} />;
+  if (!data || pdfId === undefined) return <ReportViewer open onClose={onClose} title="출장 결과 보고" below={<Spinner />} />;
   const t = data.item || data.approval || data;
   const p = parseTripReportContent(t.content || "");
   const dn = docNo("trip", t.created_at, t.id);
@@ -110,7 +111,7 @@ function TripViewer({ id, onClose, onApproval }: { id: number; onClose: () => vo
     ],
   };
   return (
-    <ReportViewer open onClose={onClose} title={`${dn} · ${t.title}`} doc={doc}
+    <ReportViewer open onClose={onClose} title={`${dn} · ${t.title}`} doc={doc} pdfFileId={pdfId}
       actions={<button className="btn-secondary" onClick={onApproval}><Icon name="approval" size={18} /> 결재·첨부</button>} />
   );
 }

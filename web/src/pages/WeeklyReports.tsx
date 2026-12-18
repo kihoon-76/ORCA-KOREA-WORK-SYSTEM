@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { api, getToken } from "../api";
 import { useAuth, ROLE_LABEL } from "../auth";
 import { PageHeader, Spinner, Empty, Modal, Field, Badge, FileManager } from "../components/ui";
 import { mondayOf, weekLabel } from "../week";
-import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData } from "../components/ReportDoc";
+import { ReportTable, ReportViewer, ReportRow, docNo, ReportDocData, useLatestPdf } from "../components/ReportDoc";
 
 export default function WeeklyReports() {
   const { user } = useAuth();
@@ -22,12 +22,22 @@ export default function WeeklyReports() {
   }
   useEffect(load, []);
 
+  // 등록 버튼: 이번 주 보고가 작성중/반려면 그 보고를 열고, 없거나 이미 상신됐으면 새로 작성(주차 선택 가능)
+  function openNew() {
+    if (myThisWeek && (myThisWeek.status === "draft" || myThisWeek.status === "rejected")) {
+      setEdit({ id: myThisWeek.id, weekStart: thisWeek });
+      return;
+    }
+    setEdit({ id: "new", weekStart: myThisWeek ? "" : thisWeek });
+  }
+  const myWeeks = items.filter((w) => w.user_id === user!.id);
+
   return (
     <div>
       <PageHeader
         title="주간보고"
         subtitle={isReporter ? "매주 진행사항·완료사항을 작성해 대표이사에게 상신 (마감: 금요일 17:00) · 행을 클릭하면 PDF로 미리봅니다" : "담당자별 주간 업무 보고 검토 및 결재 · 행을 클릭하면 PDF로 미리봅니다"}
-        action={isReporter && !myThisWeek ? <button className="btn-primary" onClick={() => setEdit({ id: "new", weekStart: thisWeek })}>+ 이번 주 주간결산 작성</button> : undefined}
+        action={isReporter ? <button className="btn-primary" onClick={openNew}>+ 주간보고 등록</button> : undefined}
       />
 
       {loading ? <Spinner /> : items.length === 0 ? (
@@ -54,6 +64,7 @@ export default function WeeklyReports() {
         <EditModal
           id={edit.id}
           weekStart={edit.weekStart}
+          myWeeks={myWeeks}
           onClose={() => setEdit(null)}
           onSaved={() => { setEdit(null); load(); }}
         />
@@ -65,8 +76,13 @@ export default function WeeklyReports() {
   );
 }
 
-function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; weekStart: string; onClose: () => void; onSaved: () => void }) {
+function EditModal({ id, weekStart: initialWeek, myWeeks, onClose, onSaved }: { id: number | "new"; weekStart: string; myWeeks: any[]; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState<any>({ progress: "", completed: "" });
+  const [weekStart, setWeekStart] = useState(initialWeek);
+  const [pdf, setPdf] = useState<File | null>(null);
+  const isNew = id === "new";
+  const sameWeek = isNew && weekStart ? myWeeks.find((w) => w.week_start === weekStart) : null;
+  const locked = !!sameWeek && (sameWeek.status === "submitted" || sameWeek.status === "approved");
   const [reportId, setReportId] = useState<number | null>(typeof id === "number" ? id : null);
   const [loading, setLoading] = useState(typeof id === "number");
   const [busy, setBusy] = useState(false);
@@ -79,7 +95,22 @@ function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; we
     }
   }, [id]);
 
+  async function uploadPdf(rid: number) {
+    if (!pdf) return;
+    const fd = new FormData();
+    fd.append("file", pdf);
+    fd.append("entity_type", "weekly_report");
+    fd.append("entity_id", String(rid));
+    fd.append("category", "weekly");
+    const token = getToken();
+    const res = await fetch("/api/files/upload", { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
+    if (!res.ok) throw new Error("보고서 PDF 업로드에 실패했습니다");
+    setPdf(null);
+  }
+
   async function saveDraft(): Promise<number | null> {
+    if (!weekStart) { alert("보고 주차를 선택하세요"); return null; }
+    if (locked) { alert("선택한 주차는 이미 상신된 보고가 있습니다"); return null; }
     setBusy(true);
     try {
       const r = await api.post("/weekly", {
@@ -88,6 +119,7 @@ function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; we
         progress: f.progress,
         completed: f.completed,
       });
+      await uploadPdf(r.item.id);
       setReportId(r.item.id);
       return r.item.id;
     } catch (e: any) { alert(e.message); return null; }
@@ -95,7 +127,7 @@ function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; we
   }
 
   async function submit() {
-    const rid = reportId ?? (await saveDraft());
+    const rid = (reportId && !pdf) ? reportId : await saveDraft();
     if (!rid) return;
     if (!confirm("대표이사에게 결재 상신하시겠습니까? 상신 후에는 수정할 수 없습니다.")) return;
     setBusy(true);
@@ -105,9 +137,19 @@ function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; we
   }
 
   return (
-    <Modal open onClose={onClose} title={`주간결산 작성 (${weekLabel(weekStart)})`} wide>
+    <Modal open onClose={onClose} title={weekStart ? `주간보고 등록 (${weekLabel(weekStart)})` : "주간보고 등록"} wide>
       {loading ? <Spinner /> : (
         <div className="space-y-3">
+          {isNew && !reportId && (
+            <Field label="보고 주차 (해당 주의 아무 날짜나 선택)">
+              <input type="date" className="input" value={weekStart} onChange={(e) => setWeekStart(e.target.value ? mondayOf(new Date(e.target.value + "T00:00:00")) : "")} />
+              {weekStart && <p className={`mt-1 text-xs ${locked ? "text-red-600" : "text-slate-500"}`}>{weekLabel(weekStart)}{locked ? " · 이미 상신된 주차입니다" : sameWeek ? " · 작성중인 보고를 이어서 저장합니다" : ""}</p>}
+            </Field>
+          )}
+          <Field label="보고서 파일 (PDF)">
+            <input type="file" accept="application/pdf,.pdf" className="input" onChange={(e) => setPdf(e.target.files?.[0] || null)} />
+            <p className="mt-1 text-xs text-slate-500">첨부한 PDF가 목록에서 미리보기로 열립니다.</p>
+          </Field>
           <Field label="진행사항">
             <textarea className="input" rows={5} placeholder="이번 주 진행 중인 업무를 작성하세요"
               value={f.progress} onChange={(e) => setF({ ...f, progress: e.target.value })} />
@@ -126,8 +168,8 @@ function EditModal({ id, weekStart, onClose, onSaved }: { id: number | "new"; we
           <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">상신 시 대표이사 결재함으로 전달되며, 대표이사가 의견과 함께 승인/반려합니다.</p>
           <div className="flex justify-end gap-2 pt-1">
             <button className="btn-secondary" onClick={onClose} disabled={busy}>닫기</button>
-            <button className="btn-secondary" onClick={saveDraft} disabled={busy}>임시저장</button>
-            <button className="btn-primary" onClick={submit} disabled={busy}>결재 상신</button>
+            <button className="btn-secondary" onClick={saveDraft} disabled={busy || locked}>임시저장</button>
+            <button className="btn-primary" onClick={submit} disabled={busy || locked}>결재 상신</button>
           </div>
         </div>
       )}
@@ -139,6 +181,7 @@ function DetailModal({ id, role, userId, onClose }: { id: number; role: string; 
   const [data, setData] = useState<any>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const pdfId = useLatestPdf("weekly_report", id);
 
   function load() { api.get(`/weekly/${id}`).then(setData); }
   useEffect(load, [id]);
@@ -151,7 +194,7 @@ function DetailModal({ id, role, userId, onClose }: { id: number; role: string; 
     finally { setBusy(false); }
   }
 
-  if (!data) return <Modal open onClose={onClose} title="주간 업무 보고"><Spinner /></Modal>;
+  if (!data || pdfId === undefined) return <Modal open onClose={onClose} title="주간 업무 보고"><Spinner /></Modal>;
   const w = data.item;
   const ap = data.approval;
   const currentStep = data.steps.find((s: any) => s.step_order === ap?.current_step);
@@ -178,7 +221,7 @@ function DetailModal({ id, role, userId, onClose }: { id: number; role: string; 
   };
 
   return (
-    <ReportViewer open onClose={onClose} title={`${dn} · ${w.user_name} 주간 업무 보고`} doc={doc}
+    <ReportViewer open onClose={onClose} title={`${dn} · ${w.user_name} 주간 업무 보고`} doc={doc} pdfFileId={pdfId}
       below={
         <div className="space-y-4">
           <FileManager entityType="weekly_report" entityId={w.id} category="weekly" label="첨부파일" />
